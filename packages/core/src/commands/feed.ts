@@ -41,13 +41,14 @@ interface Candidate {
  * shown command is not replaced by a slightly better token.
  *
  * Ranking, best first:
+ * 0. Any command of an asset in `featuredAssetIds` (the devnet demo asset), by the rules below.
  * 1. `safety_alert` for a token in `holdings`.
  * 2. `take_profit`: it is about the user's own position and has no premium to score.
  * 3. `buy_below_reference` and `off_hours_gap` by `|premiumPct| * log10(max(reserveUsd, 10))`.
  * 4. `safety_alert` for tokens not held: they rank after every scored command and fill any slot
  *    left.
- * Ties break on the id. Selection for the {@link MAX_FEED_COMMANDS} slots takes rank 1 first,
- * then commands still inside their minimum display time, then the rest in rank order; the
+ * Ties break on the id. Selection for the {@link MAX_FEED_COMMANDS} slots takes ranks 0 and 1
+ * first, then commands still inside their minimum display time, then the rest in rank order; the
  * selected commands are returned in rank order.
  */
 export function evaluateCommandFeed(input: CommandFeedInput): CommandFeedResult {
@@ -56,6 +57,11 @@ export function evaluateCommandFeed(input: CommandFeedInput): CommandFeedResult 
   const updatedAt = new Date(now).toISOString();
   const assetsById = new Map(assets.map((asset) => [asset.assetId, asset]));
   const heldMints = new Set(holdings.map((holding) => holding.mint));
+  const featured = new Set(input.featuredAssetIds ?? []);
+  const rank = (command: Command): number =>
+    featured.has(command.assetId)
+      ? rankTier(command, heldMints) - FEATURED_TIER_OFFSET
+      : rankTier(command, heldMints);
 
   const candidates = new Map<string, Candidate>();
   const staleReasons = new Map<string, CommandStaleReason>();
@@ -115,13 +121,11 @@ export function evaluateCommandFeed(input: CommandFeedInput): CommandFeedResult 
     }
   }
 
-  const ranked = [...candidates.values()].sort((a, b) =>
-    compareRank(a.command, b.command, heldMints),
-  );
+  const ranked = [...candidates.values()].sort((a, b) => compareRank(a.command, b.command, rank));
   const pinned = (c: Candidate): boolean =>
     c.shownSinceMs !== undefined && now - c.shownSinceMs < MIN_DISPLAY_MS;
   const selected = new Set<Candidate>();
-  for (const pass of [(c: Candidate) => rankTier(c.command, heldMints) === 0, pinned, () => true]) {
+  for (const pass of [(c: Candidate) => rank(c.command) <= 0, pinned, () => true]) {
     for (const candidate of ranked) {
       if (selected.size >= MAX_FEED_COMMANDS) break;
       if (pass(candidate)) selected.add(candidate);
@@ -164,6 +168,9 @@ function build(
   return buildCommand({ type, asset, token, session, updatedAt, pnlPct });
 }
 
+/** Moves featured commands below tier 0 while keeping their order among themselves. */
+const FEATURED_TIER_OFFSET = 10;
+
 function rankTier(command: Command, heldMints: ReadonlySet<string>): number {
   switch (command.type) {
     case 'safety_alert':
@@ -182,10 +189,10 @@ export function commandScore(command: Command): number {
   return Math.abs(premiumPct ?? 0) * Math.log10(Math.max(reserveUsd ?? 0, 10));
 }
 
-function compareRank(a: Command, b: Command, heldMints: ReadonlySet<string>): number {
-  const byTier = rankTier(a, heldMints) - rankTier(b, heldMints);
+function compareRank(a: Command, b: Command, rank: (command: Command) => number): number {
+  const byTier = rank(a) - rank(b);
   if (byTier !== 0) return byTier;
-  if (rankTier(a, heldMints) === 2) {
+  if (a.type === 'buy_below_reference' || a.type === 'off_hours_gap') {
     const byScore = commandScore(b) - commandScore(a);
     if (byScore !== 0) return byScore;
   }

@@ -29,6 +29,7 @@ function run(
     now?: number;
     previous?: CommandFeedState;
     holdings?: HoldingSnapshot[];
+    featuredAssetIds?: string[];
   } = {},
 ): CommandFeedResult {
   return evaluateCommandFeed({
@@ -37,6 +38,7 @@ function run(
     holdings: opts.holdings,
     now: opts.now ?? T0,
     previous: opts.previous ?? EMPTY_COMMAND_FEED_STATE,
+    featuredAssetIds: opts.featuredAssetIds,
   });
 }
 
@@ -338,5 +340,62 @@ describe('ranking', () => {
     expect(result.removals).toEqual([
       { id: 'buy_below_reference:a95:a95-mint', reason: 'RANKED_OUT' },
     ]);
+  });
+});
+
+describe('featured assets', () => {
+  const buys = [91, 92, 93, 94, 95].map((price) => pricedAsset(`a${price}`, price));
+  const demoAt = (safety: ReturnType<typeof pausedReport> | null = null) =>
+    pricedAsset('demo', 99, safety === null ? {} : { safety });
+  const DEMO_BUY = 'buy_below_reference:demo:demo-mint';
+  const DEMO_ALERT = 'safety_alert:demo:demo-mint';
+
+  it('changes nothing without featured assets', () => {
+    expect(ids(run([...buys, demoAt()]))).not.toContain(DEMO_BUY);
+  });
+
+  it('ranks a featured buy first, even with the lowest score', () => {
+    const result = run([...buys, demoAt()], { featuredAssetIds: ['demo'] });
+    expect(ids(result)[0]).toBe(DEMO_BUY);
+    expect(result.commands).toHaveLength(MAX_FEED_COMMANDS);
+    expect(result.commands.map((c) => c.assetId)).toEqual(['demo', 'a91', 'a92', 'a93', 'a94']);
+  });
+
+  it('ranks a featured safety alert first, ahead of a held one', () => {
+    const held = pricedAsset('held', 100, { safety: pausedReport('held-mint') });
+    const result = run([held, demoAt(pausedReport('demo-mint'))], {
+      featuredAssetIds: ['demo'],
+      holdings: [{ mint: 'held-mint', assetId: 'held', unrealizedPnlPct: null }],
+    });
+    expect(ids(result)).toEqual([DEMO_ALERT, 'safety_alert:held:held-mint']);
+  });
+
+  it('flips the featured buy to its safety alert at once, inside the minimum display time', () => {
+    const first = run([...buys, demoAt()], { featuredAssetIds: ['demo'] });
+    const paused = run([...buys, demoAt(pausedReport('demo-mint'))], {
+      featuredAssetIds: ['demo'],
+      now: T0 + 1_000,
+      previous: first.state,
+    });
+    expect(ids(paused)[0]).toBe(DEMO_ALERT);
+    expect(paused.commands[0]?.title).toBe('DEMOx is paused by its issuer — trading is blocked');
+    expect(paused.removals).toEqual([{ id: DEMO_BUY, reason: 'TOKEN_BLOCKED' }]);
+    expect(paused.upserts.map((c) => c.id)).toEqual([DEMO_ALERT]);
+
+    // Resumed: the buy is back at once; the alert keeps its minimum display time.
+    const resumed = run([...buys, demoAt()], {
+      featuredAssetIds: ['demo'],
+      now: T0 + 2_000,
+      previous: paused.state,
+    });
+    expect(ids(resumed).slice(0, 2)).toEqual([DEMO_BUY, DEMO_ALERT]);
+    const later = run([...buys, demoAt()], {
+      featuredAssetIds: ['demo'],
+      now: T0 + 1_000 + MIN_DISPLAY_MS,
+      previous: resumed.state,
+    });
+    expect(ids(later)[0]).toBe(DEMO_BUY);
+    expect(ids(later)).not.toContain(DEMO_ALERT);
+    expect(later.removals).toContainEqual({ id: DEMO_ALERT, reason: 'TRIGGER_GONE' });
   });
 });

@@ -124,6 +124,12 @@ export interface CommandFeedInput {
   /** Epoch milliseconds. */
   now: number;
   previous: CommandFeedState;
+  /**
+   * Assets whose commands rank before every other command and always take a slot, even against
+   * commands inside their minimum display time. Only the server's devnet demo asset uses it, so
+   * the live pause demo is always on screen. Triggers, hysteresis and safety are unchanged.
+   */
+  featuredAssetIds?: readonly string[];
 }
 
 export interface CommandFeedResult {
