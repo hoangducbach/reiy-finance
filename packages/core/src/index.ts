@@ -1,4 +1,5 @@
 export * from './amounts.js';
+export * from './commands/index.js';
 export * from './constants.js';
 export * from './errors.js';
 export * from './geofence.js';

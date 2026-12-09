@@ -1,0 +1,216 @@
+import { MAX_FEED_COMMANDS, MIN_DISPLAY_MS } from './constants.js';
+import {
+  bestDisplayToken,
+  buildCommand,
+  evaluateTrigger,
+  findToken,
+  isCommandStillValid,
+  isTokenBlocked,
+} from './triggers.js';
+import type {
+  AssetSnapshot,
+  Command,
+  CommandFeedEntry,
+  CommandFeedInput,
+  CommandFeedResult,
+  CommandRemoval,
+  CommandStaleReason,
+  CommandType,
+  HoldingSnapshot,
+  TokenSnapshot,
+} from './types.js';
+
+interface Candidate {
+  command: Command;
+  /** Set for commands already in the feed. */
+  shownSinceMs?: number;
+}
+
+/**
+ * Recomputes the Command Feed from one snapshot (spec §8.3).
+ *
+ * Lifecycle of a command already in the feed:
+ * - Its trigger still holds with the exit threshold: it stays, refreshed from the snapshot.
+ * - Its token became blocked (any type but `safety_alert`): it leaves at once, even inside the
+ *   minimum display time. Safety overrides stability.
+ * - Otherwise, inside {@link MIN_DISPLAY_MS}: it stays unchanged, with its last metrics.
+ * - Otherwise it leaves with the stale reason.
+ *
+ * New commands need the enter thresholds. An asset has at most one `buy_below_reference` and one
+ * `off_hours_gap`: while one is in the feed (even for another token) no new one is added, so a
+ * shown command is not replaced by a slightly better token.
+ *
+ * Ranking, best first:
+ * 1. `safety_alert` for a token in `holdings`.
+ * 2. `take_profit`: it is about the user's own position and has no premium to score.
+ * 3. `buy_below_reference` and `off_hours_gap` by `|premiumPct| * log10(max(reserveUsd, 10))`.
+ * 4. `safety_alert` for tokens not held: they rank after every scored command and fill any slot
+ *    left.
+ * Ties break on the id. Selection for the {@link MAX_FEED_COMMANDS} slots takes rank 1 first,
+ * then commands still inside their minimum display time, then the rest in rank order; the
+ * selected commands are returned in rank order.
+ */
+export function evaluateCommandFeed(input: CommandFeedInput): CommandFeedResult {
+  const { assets, session, now, previous } = input;
+  const holdings = input.holdings ?? [];
+  const updatedAt = new Date(now).toISOString();
+  const assetsById = new Map(assets.map((asset) => [asset.assetId, asset]));
+  const heldMints = new Set(holdings.map((holding) => holding.mint));
+
+  const candidates = new Map<string, Candidate>();
+  const staleReasons = new Map<string, CommandStaleReason>();
+  const previousById = new Map<string, CommandFeedEntry>();
+
+  for (const entry of previous.entries) {
+    const prev = entry.command;
+    previousById.set(prev.id, entry);
+    const asset = assetsById.get(prev.assetId);
+    const token = findToken(asset, prev.token.mint);
+    const validity = isCommandStillValid(prev, asset, session, holdings);
+    if (validity.valid && asset !== undefined && token !== null) {
+      const fresh = build(prev.type, asset, token, holdings, session, updatedAt);
+      candidates.set(prev.id, {
+        command: sameContent(prev, fresh) ? prev : fresh,
+        shownSinceMs: entry.shownSinceMs,
+      });
+    } else if (
+      !validity.valid &&
+      validity.reason !== 'TOKEN_BLOCKED' &&
+      now - entry.shownSinceMs < MIN_DISPLAY_MS
+    ) {
+      candidates.set(prev.id, { command: prev, shownSinceMs: entry.shownSinceMs });
+    } else {
+      staleReasons.set(prev.id, validity.valid ? 'TOKEN_MISSING' : validity.reason);
+    }
+  }
+
+  const add = (type: CommandType, asset: AssetSnapshot, token: TokenSnapshot): void => {
+    const command = build(type, asset, token, holdings, session, updatedAt);
+    if (candidates.has(command.id)) return;
+    candidates.set(command.id, { command });
+    staleReasons.delete(command.id);
+  };
+  const hasCommand = (type: CommandType, assetId: string): boolean =>
+    [...candidates.values()].some((c) => c.command.type === type && c.command.assetId === assetId);
+  const enters = (type: CommandType, asset: AssetSnapshot, mint: string): boolean =>
+    evaluateTrigger(type, asset, mint, session, holdings, 'enter').valid;
+
+  for (const asset of assets) {
+    for (const token of asset.tokens) {
+      if (isTokenBlocked(token)) add('safety_alert', asset, token);
+    }
+    const best = bestDisplayToken(asset);
+    if (best === null) continue;
+    for (const type of ['buy_below_reference', 'off_hours_gap'] as const) {
+      if (!hasCommand(type, asset.assetId) && enters(type, asset, best.mint)) {
+        add(type, asset, best);
+      }
+    }
+  }
+  for (const holding of holdings) {
+    const asset = assetsById.get(holding.assetId);
+    const token = findToken(asset, holding.mint);
+    if (asset !== undefined && token !== null && enters('take_profit', asset, token.mint)) {
+      add('take_profit', asset, token);
+    }
+  }
+
+  const ranked = [...candidates.values()].sort((a, b) =>
+    compareRank(a.command, b.command, heldMints),
+  );
+  const pinned = (c: Candidate): boolean =>
+    c.shownSinceMs !== undefined && now - c.shownSinceMs < MIN_DISPLAY_MS;
+  const selected = new Set<Candidate>();
+  for (const pass of [(c: Candidate) => rankTier(c.command, heldMints) === 0, pinned, () => true]) {
+    for (const candidate of ranked) {
+      if (selected.size >= MAX_FEED_COMMANDS) break;
+      if (pass(candidate)) selected.add(candidate);
+    }
+  }
+  const shown = ranked.filter((candidate) => selected.has(candidate));
+
+  const shownIds = new Set(shown.map((c) => c.command.id));
+  const removals: CommandRemoval[] = previous.entries
+    .filter((entry) => !shownIds.has(entry.command.id))
+    .map((entry) => ({
+      id: entry.command.id,
+      reason: staleReasons.get(entry.command.id) ?? 'RANKED_OUT',
+    }));
+  const upserts = shown
+    .filter((c) => previousById.get(c.command.id)?.command !== c.command)
+    .map((c) => c.command);
+
+  return {
+    commands: shown.map((c) => c.command),
+    state: {
+      entries: shown.map((c) => ({ command: c.command, shownSinceMs: c.shownSinceMs ?? now })),
+    },
+    upserts,
+    removals,
+  };
+}
+
+function build(
+  type: CommandType,
+  asset: AssetSnapshot,
+  token: TokenSnapshot,
+  holdings: readonly HoldingSnapshot[],
+  session: CommandFeedInput['session'],
+  updatedAt: string,
+): Command {
+  const pnlPct =
+    holdings.find((h) => h.mint === token.mint && h.assetId === asset.assetId)?.unrealizedPnlPct ??
+    undefined;
+  return buildCommand({ type, asset, token, session, updatedAt, pnlPct });
+}
+
+function rankTier(command: Command, heldMints: ReadonlySet<string>): number {
+  switch (command.type) {
+    case 'safety_alert':
+      return heldMints.has(command.token.mint) ? 0 : 3;
+    case 'take_profit':
+      return 1;
+    case 'buy_below_reference':
+    case 'off_hours_gap':
+      return 2;
+  }
+}
+
+/** `|premiumPct| * log10(max(reserveUsd, 10))`; a missing value scores as 0 premium or $10. */
+export function commandScore(command: Command): number {
+  const { premiumPct, reserveUsd } = command.metrics;
+  return Math.abs(premiumPct ?? 0) * Math.log10(Math.max(reserveUsd ?? 0, 10));
+}
+
+function compareRank(a: Command, b: Command, heldMints: ReadonlySet<string>): number {
+  const byTier = rankTier(a, heldMints) - rankTier(b, heldMints);
+  if (byTier !== 0) return byTier;
+  if (rankTier(a, heldMints) === 2) {
+    const byScore = commandScore(b) - commandScore(a);
+    if (byScore !== 0) return byScore;
+  }
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/** Equal in every visible field and metric; `updatedAt` is ignored. */
+function sameContent(a: Command, b: Command): boolean {
+  return (
+    a.id === b.id &&
+    a.type === b.type &&
+    a.assetId === b.assetId &&
+    a.assetName === b.assetName &&
+    a.token.mint === b.token.mint &&
+    a.token.symbol === b.token.symbol &&
+    a.token.issuerId === b.token.issuerId &&
+    a.title === b.title &&
+    a.action.kind === b.action.kind &&
+    a.action.suggestedAmountUsd === b.action.suggestedAmountUsd &&
+    a.severity === b.severity &&
+    a.metrics.priceUsd === b.metrics.priceUsd &&
+    a.metrics.referenceCloseUsd === b.metrics.referenceCloseUsd &&
+    a.metrics.referenceDate === b.metrics.referenceDate &&
+    a.metrics.premiumPct === b.metrics.premiumPct &&
+    a.metrics.reserveUsd === b.metrics.reserveUsd &&
+    a.metrics.session === b.metrics.session
+  );
+}

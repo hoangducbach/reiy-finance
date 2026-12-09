@@ -1,0 +1,136 @@
+import type { MarketSessionState, TokenSafetyReport } from '../types.js';
+
+/** Command Feed types (spec §8, `apps/web/API.md` "Commands (Command Feed)"). */
+
+export type CommandType = 'buy_below_reference' | 'off_hours_gap' | 'safety_alert' | 'take_profit';
+
+export type CommandSeverity = 'info' | 'opportunity' | 'warning';
+
+export interface CommandAction {
+  kind: 'buy' | 'sell' | 'view';
+  /** USD amount the order form is prefilled with, as a decimal string. Only on `buy`. */
+  suggestedAmountUsd?: string;
+}
+
+/** Every number shown in a command's title comes from these metrics (spec §8.1). */
+export interface CommandMetrics {
+  priceUsd: number | null;
+  referenceCloseUsd: number | null;
+  /** `YYYY-MM-DD` of the NYSE close. */
+  referenceDate: string | null;
+  premiumPct: number | null;
+  reserveUsd: number | null;
+  session: MarketSessionState;
+}
+
+export interface CommandToken {
+  mint: string;
+  symbol: string;
+  issuerId: string | null;
+}
+
+export interface Command {
+  /** `${type}:${assetId}:${mint}` */
+  id: string;
+  type: CommandType;
+  /** CoinGecko RWA id, e.g. `nvidia`. */
+  assetId: string;
+  assetName: string;
+  token: CommandToken;
+  /** Plain-language sentence built from a template. */
+  title: string;
+  action: CommandAction;
+  metrics: CommandMetrics;
+  severity: CommandSeverity;
+  /** ISO time of the last change to any visible field or metric. */
+  updatedAt: string;
+}
+
+/** NYSE previous close of an asset. */
+export interface ReferenceClose {
+  closeUsd: number;
+  /** `YYYY-MM-DD` */
+  date: string;
+}
+
+/** One Solana token of an asset, as measured for one feed evaluation. */
+export interface TokenSnapshot {
+  mint: string;
+  symbol: string;
+  /** CoinGecko issuer id, e.g. `xstocks-ecosystem`. */
+  issuerId: string | null;
+  /** CoinGecko onchain USD price of one displayed token. */
+  priceUsd: number | null;
+  /** DEX reserve in USD (`include_total_reserve_in_usd`). */
+  reserveUsd: number | null;
+  /** Token2022SafetyGuard result; `null` while unknown, which never counts as tradable. */
+  safety: TokenSafetyReport | null;
+  /**
+   * Unix seconds at which the pending Scaled UI multiplier takes effect, when known. Lets a
+   * multiplier-window safety alert name the time trading resumes; without it the alert says
+   * "shortly". Not part of {@link TokenSafetyReport}, so it is optional.
+   */
+  multiplierEffectiveAtSec?: number | null;
+}
+
+/** One watchlist asset with its Solana tokens and NYSE previous close. */
+export interface AssetSnapshot {
+  assetId: string;
+  assetName: string;
+  /** Stock ticker, e.g. `NVDA`. */
+  ticker: string;
+  reference: ReferenceClose | null;
+  tokens: TokenSnapshot[];
+}
+
+/** An RWA token the connected wallet holds. */
+export interface HoldingSnapshot {
+  mint: string;
+  assetId: string;
+  /** Unrealized PnL in percent; `null` when the cost basis is unknown. */
+  unrealizedPnlPct: number | null;
+}
+
+/** A command currently in the feed and when it entered it. */
+export interface CommandFeedEntry {
+  command: Command;
+  /** Epoch milliseconds when the command entered the feed (continuously shown since). */
+  shownSinceMs: number;
+}
+
+/** Bookkeeping carried between evaluations for hysteresis and the minimum display time. */
+export interface CommandFeedState {
+  entries: readonly CommandFeedEntry[];
+}
+
+/** Why a command is no longer valid (feed removals and `409 COMMAND_STALE`). */
+export type CommandStaleReason =
+  'TRIGGER_GONE' | 'TOKEN_BLOCKED' | 'NO_REFERENCE' | 'TOKEN_MISSING';
+
+/** Why a command left the feed. `RANKED_OUT`: higher-ranked commands took its slot. */
+export type CommandRemovalReason = CommandStaleReason | 'RANKED_OUT';
+
+export interface CommandRemoval {
+  id: string;
+  reason: CommandRemovalReason;
+}
+
+export type CommandValidity = { valid: true } | { valid: false; reason: CommandStaleReason };
+
+export interface CommandFeedInput {
+  assets: readonly AssetSnapshot[];
+  session: MarketSessionState;
+  holdings?: readonly HoldingSnapshot[];
+  /** Epoch milliseconds. */
+  now: number;
+  previous: CommandFeedState;
+}
+
+export interface CommandFeedResult {
+  /** Ranked, at most {@link MAX_FEED_COMMANDS}. */
+  commands: Command[];
+  state: CommandFeedState;
+  /** New commands and commands whose visible fields or metrics changed. */
+  upserts: Command[];
+  removals: CommandRemoval[];
+}

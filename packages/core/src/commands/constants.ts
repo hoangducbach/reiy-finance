@@ -1,0 +1,27 @@
+import type { CommandFeedState } from './types.js';
+
+/** Thresholds and limits of the Command Feed (spec §8.3). Percentages are in percent units. */
+
+/** A buy command enters when the best token is at least this far below the NYSE close. */
+export const BUY_ENTER_DISCOUNT_PCT = 0.8;
+/** An active buy command stays while the discount is at least this. */
+export const BUY_EXIT_DISCOUNT_PCT = 0.5;
+/** An off-hours gap enters when the best token is at least this far from the close. */
+export const OFF_HOURS_ENTER_PCT = 1.5;
+/** An active off-hours gap stays while the gap is at least this. */
+export const OFF_HOURS_EXIT_PCT = 1.0;
+/** Tokens with a smaller DEX reserve are never the displayed (buyable) token. */
+export const MIN_RESERVE_USD = 25_000;
+export const MAX_FEED_COMMANDS = 5;
+/** A command stays at least this long once shown, unless safety removes it. */
+export const MIN_DISPLAY_MS = 10_000;
+export const SUGGESTED_BUY_USD = '20';
+/** Unrealized PnL from which a held token gets a take-profit command. */
+export const TAKE_PROFIT_PCT = 5;
+/**
+ * Half-width of the Scaled UI multiplier guard window. Mirrors `MULTIPLIER_GUARD_WINDOW_SEC` in
+ * `@reiy/solana`, which core cannot import: trading resumes this long after the effective time.
+ */
+export const MULTIPLIER_TRANSITION_WINDOW_SEC = 15 * 60;
+
+export const EMPTY_COMMAND_FEED_STATE: CommandFeedState = { entries: [] };
