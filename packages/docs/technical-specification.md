@@ -395,7 +395,11 @@ export async function OPTIONS() {
 
 - Receives `{ account: "<USER_PUBKEY>" }` from the Blink client.
 - Applies `enforceIssuerPairConstraints` (ensures the input is `SOLANA_USDC_MINT`).
-- Calls `GET https://api.jup.ag/swap/v2/order` with `taker = account` and returns an `ActionPostResponse` object containing the unsigned transaction, so the user's wallet can sign it directly in the social media feed.
+- Calls `GET https://api.jup.ag/swap/v2/order` with `taker = account` and `excludeRouters=jupiterz`, and returns an `ActionPostResponse` object containing the unsigned transaction, so the user's wallet can sign it directly in the social media feed.
+- **Single-signer rule.** In the Actions flow the wallet signs **and sends** the transaction; Jupiter `/execute` is never called. Jupiter adds extra signatures only at `/execute`: the JupiterZ market maker's (RFQ quotes, for example Ondo stocks: live NVDAon order started with `AgAA`, 2 signers) and the gas sponsor's (automatic gasless, taker with less than 0.01 SOL). The BFF therefore excludes JupiterZ and decodes the transaction (legacy or v0): it is returned only when its required signers are exactly `[account]` (live NVDAx order via Metis started with `AQAA`, 1 signer). Otherwise it answers an Actions v2.3 `external-link` response to `{origin}/?buy={assetId}&mint={MINT}&amount={USDC}` with the message "This order is gas-free and must be completed in Reiy.", because the in-app flow goes through `/execute` and supports both cases. The in-app `POST /api/swap/quote` keeps every router.
+- Needs live confirmation:
+  - Jupiter's docs disagree on gasless with `excludeRouters`: the Swap V2 gasless page (`swap/advanced/gasless.mdx`) says automatic sponsorship still fires through Metis, the older Ultra page (`ultra/gasless.mdx`) says manual-mode params such as `excludeRouters` turn gasless off. Either way the signer check decides; only how often USDC-only wallets get the app link changes.
+  - Whether the main blink clients (dial.to, X) render an `external-link` POST response while the server announces `X-Action-Version: 2.2.1`.
 
 ---
 

@@ -2,12 +2,19 @@ import { getSolanaTokens } from '@reiy/coingecko';
 import type { CoinGeckoClient, RwaDetail, SolanaRwaToken } from '@reiy/coingecko';
 import { SOLANA_USDC_MINT, UpstreamError, enforceIssuerPairConstraints } from '@reiy/core';
 import type { TokenSafetyReport, TradeBlockReason } from '@reiy/core';
-import type { JupiterClient, JupiterOrder, JupiterOrderErrorReason } from '@reiy/jupiter';
+import { JupiterHttpError } from '@reiy/jupiter';
+import type {
+  JupiterClient,
+  JupiterOrder,
+  JupiterOrderErrorReason,
+  JupiterRouter,
+} from '@reiy/jupiter';
 import { inspectRwaMintSafety, parseMintAddress } from '@reiy/solana';
 import type { MintAccountReader } from '@reiy/solana';
 import type { ActionGetResponse, ActionPostResponse, LinkedAction } from '@solana/actions';
 import { PublicKey } from '@solana/web3.js';
 import { ApiError } from '@/server/http';
+import { TransactionDecodeError, requiredSigners } from '@/server/solana/transaction';
 import {
   MAX_ACTION_USDC_AMOUNT,
   USDC_AMOUNT_INPUT_PATTERN,
@@ -34,6 +41,15 @@ export const PRESET_USDC_AMOUNTS = [25, 100, 500] as const;
 
 /** Name of the custom amount input; also the POST query parameter. */
 export const AMOUNT_PARAM = 'amount';
+
+/**
+ * JupiterZ (RFQ) quotes always need the market maker's signature, added at Jupiter `/execute`.
+ * A blink wallet sends the transaction itself and never calls `/execute`, so RFQ is excluded.
+ */
+export const BLINK_EXCLUDED_ROUTERS: readonly JupiterRouter[] = ['jupiterz'];
+
+/** Shown when the order needs a co-signer (Jupiter's gas sponsor) that only `/execute` adds. */
+export const IN_APP_ONLY_MESSAGE = 'This order is gas-free and must be completed in Reiy.';
 
 /** CoinGecko RWA ids are slugs such as `nvidia` or `spdr-s-p-500-etf`. */
 const ASSET_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,199}$/i;
@@ -134,6 +150,28 @@ async function readAccount(request: Request): Promise<string> {
   }
 }
 
+/**
+ * Signers of the order's transaction. A transaction that does not decode is an upstream fault
+ * (502), never something to hand to a wallet.
+ */
+function orderSigners(transaction: string): string[] {
+  try {
+    return requiredSigners(transaction);
+  } catch (error) {
+    if (error instanceof TransactionDecodeError) {
+      const message = `GET /order returned an undecodable transaction: ${error.message}`;
+      throw new JupiterHttpError(200, message, null, null, { cause: error });
+    }
+    throw error;
+  }
+}
+
+/** Reiy app page with the same buy prefilled, for orders a blink wallet cannot complete. */
+function inAppBuyUrl(origin: string, assetId: string, mint: string, amount: string): string {
+  const query = new URLSearchParams({ buy: assetId, mint, [AMOUNT_PARAM]: amount });
+  return `${origin}/?${query.toString()}`;
+}
+
 function postHref(origin: string, assetId: string, mint: string, amount: string): string {
   // `amount` may be the `{amount}` template, whose braces must stay unencoded for blink clients.
   return `${origin}/api/actions/rwa/${encodeURIComponent(assetId)}?mint=${encodeURIComponent(mint)}&${AMOUNT_PARAM}=${amount}`;
@@ -206,7 +244,9 @@ export async function getRwaAction(
 
 /**
  * `POST /api/actions/rwa/{assetId}?mint={MINT}&amount={USDC}` with `{ account }`: builds an
- * unsigned Jupiter buy (USDC → mint) for the account to sign in the blink.
+ * unsigned Jupiter buy (USDC → mint) for the account to sign and send in the blink. When the order
+ * needs a second signer (gasless sponsor), answers with an `external-link` to the same buy in the
+ * Reiy app instead.
  */
 export async function postRwaAction(
   request: Request,
@@ -235,21 +275,36 @@ export async function postRwaAction(
     takerAddress: account,
   });
 
-  // No slippageBps: Jupiter picks slippage automatically and keeps gasless eligibility.
+  // No slippageBps: Jupiter picks slippage automatically. No JupiterZ: see BLINK_EXCLUDED_ROUTERS.
   const order = await deps.jupiter.getOrder({
     inputMint: swap.inputMint,
     outputMint: swap.outputMint,
     rawAmount: swap.rawAmount,
     taker: swap.takerAddress,
+    excludeRouters: BLINK_EXCLUDED_ROUTERS,
   });
   if (order.transaction === null) {
     throw new ApiError(422, 'ORDER_NOT_BUILDABLE', orderErrorMessage(order));
   }
 
+  // The wallet signs and sends the transaction itself, so it must be the only signer. Jupiter's
+  // automatic gasless (taker with < 0.01 SOL) adds its sponsor as fee payer and co-signer at
+  // /execute; such an order can only complete in the app, which goes through /execute.
+  const signers = orderSigners(order.transaction);
+  const amount = formatUsdcAmount(rawAmount);
+  if (signers.length !== 1 || signers[0] !== account) {
+    const body: ActionPostResponse = {
+      type: 'external-link',
+      externalLink: inAppBuyUrl(url.origin, assetId, mint, amount),
+      message: IN_APP_ONLY_MESSAGE,
+    };
+    return actionJsonResponse(body);
+  }
+
   const body: ActionPostResponse = {
     type: 'transaction',
     transaction: order.transaction,
-    message: `Buy ${tokenSymbol(detail, token)} with ${formatUsdcAmount(rawAmount)} USDC`,
+    message: `Buy ${tokenSymbol(detail, token)} with ${amount} USDC`,
   };
   return actionJsonResponse(body);
 }

@@ -131,6 +131,16 @@ Actions announce `X-Action-Version: 2.2.1` (spec) and `X-Blockchain-Ids` for Sol
 - `POST /api/actions/rwa/{assetId}?mint={MINT}&amount={USDC}` with `{ "account": "<wallet>" }` →
   `ActionPostResponse` `{ type: "transaction", transaction, message }` with the unsigned Jupiter
   transaction (buy only, USDC input, no referral, no `slippageBps`).
+  - In a blink the wallet signs and sends the transaction itself; nothing calls Jupiter
+    `/execute`. So the order is requested with `excludeRouters=jupiterz` (JupiterZ RFQ quotes
+    always need the market maker's signature, added at `/execute`), and the BFF decodes the
+    transaction: it is returned only when its required signers are exactly `[account]`.
+  - Otherwise (Jupiter's automatic gasless for a taker with less than 0.01 SOL adds its sponsor as
+    fee payer and co-signer) the answer is `200`
+    `{ type: "external-link", externalLink, message: "This order is gas-free and must be completed in Reiy." }`
+    with `externalLink = {origin}/?buy={assetId}&mint={MINT}&amount={USDC}` (amount normalized,
+    for example `25.50` → `25.5`). `external-link` is an Actions v2.3 response type.
+  - A transaction that does not decode is `502` (`jupiter request failed`).
   - `400`: bad amount (must be `> 0`, `<= 10000`, at most 6 decimals, no sign or exponent), bad
     account, non-JSON body, or a mint that is not one of the asset's Solana tokens.
   - `403`: the mint is blocked by the safety guard. `404`: unknown asset.

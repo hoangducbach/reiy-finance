@@ -7,7 +7,12 @@ import { inspectRwaMintSafety } from '@reiy/solana';
 import type * as SolanaModule from '@reiy/solana';
 import type { MintAccountReader } from '@reiy/solana';
 import type { ActionGetResponse, ActionPostResponse, LinkedAction } from '@solana/actions';
-import { PublicKey } from '@solana/web3.js';
+import {
+  PublicKey,
+  SystemProgram,
+  TransactionMessage,
+  VersionedTransaction,
+} from '@solana/web3.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { withActionErrorHandling } from './http';
 import { getRwaAction, postRwaAction } from './rwa';
@@ -21,16 +26,36 @@ vi.mock('@reiy/solana', async (importOriginal) => {
 
 const inspectMock = vi.mocked(inspectRwaMintSafety);
 
+function pubkey(seed: number): PublicKey {
+  return new PublicKey(new Uint8Array(32).fill(seed));
+}
+
 function key(seed: number): string {
-  return new PublicKey(new Uint8Array(32).fill(seed)).toBase58();
+  return pubkey(seed).toBase58();
 }
 
 const ORIGIN = 'https://reiy.test';
 const ASSET_ID = 'nvidia';
 const MINT = key(1);
 const OTHER_MINT = key(2);
-const ACCOUNT = key(3);
+const ACCOUNT_KEY = pubkey(3);
+const ACCOUNT = ACCOUNT_KEY.toBase58();
+const SPONSOR_KEY = pubkey(4);
+const SPONSOR = SPONSOR_KEY.toBase58();
 const NOW = 1_800_000_000_000;
+
+/** Serialized unsigned v0 transaction whose required signers are `signers`, fee payer first. */
+function unsignedTx(...signers: PublicKey[]): string {
+  const [payerKey = ACCOUNT_KEY] = signers;
+  const message = new TransactionMessage({
+    payerKey,
+    recentBlockhash: key(9),
+    instructions: signers.map((from) =>
+      SystemProgram.transfer({ fromPubkey: from, toPubkey: pubkey(8), lamports: 1 }),
+    ),
+  }).compileToV0Message();
+  return Buffer.from(new VersionedTransaction(message).serialize()).toString('base64');
+}
 
 const DETAIL: RwaDetail = {
   id: ASSET_ID,
@@ -71,6 +96,11 @@ function safety(overrides: Partial<TokenSafetyReport> = {}): TokenSafetyReport {
   };
 }
 
+/** The taker pays its own fees: the only signer is the account. */
+const TAKER_TX = unsignedTx(ACCOUNT_KEY);
+/** Jupiter automatic gasless: the sponsor pays the fee and co-signs at /execute. */
+const SPONSORED_TX = unsignedTx(SPONSOR_KEY, ACCOUNT_KEY);
+
 function order(overrides: Partial<JupiterOrder> = {}): JupiterOrder {
   return {
     requestId: 'req-1',
@@ -84,11 +114,11 @@ function order(overrides: Partial<JupiterOrder> = {}): JupiterOrder {
     router: 'metis',
     mode: 'ultra',
     taker: ACCOUNT,
-    transaction: 'BASE64TX==',
+    transaction: TAKER_TX,
     transactionVersion: 0,
     lastValidBlockHeight: null,
     expireAt: null,
-    gasless: true,
+    gasless: false,
     signatureFeePayer: null,
     signatureFeeLamports: null,
     prioritizationFeePayer: null,
@@ -347,6 +377,7 @@ describe('POST /api/actions/rwa/{assetId}', () => {
       outputMint: MINT,
       rawAmount: '25000000',
       taker: ACCOUNT,
+      excludeRouters: ['jupiterz'],
     });
     expect(params).not.toHaveProperty('slippageBps');
     expect(inspectMock).toHaveBeenCalledWith(deps.solana, MINT, deps.now);
@@ -354,9 +385,92 @@ describe('POST /api/actions/rwa/{assetId}', () => {
     const body = (await response.json()) as ActionPostResponse;
     expect(body).toEqual({
       type: 'transaction',
-      transaction: 'BASE64TX==',
+      transaction: TAKER_TX,
       message: 'Buy NVDAx with 25 USDC',
     });
+  });
+
+  it.each([
+    ['the gas sponsor pays the fee and co-signs', () => SPONSORED_TX],
+    [
+      'the account is the fee payer but a market maker co-signs',
+      () => unsignedTx(ACCOUNT_KEY, SPONSOR_KEY),
+    ],
+    ['the only signer is someone else', () => unsignedTx(SPONSOR_KEY)],
+  ])('links to the app instead of returning a transaction when %s', async (_label, tx) => {
+    const { deps, getOrder } = makeDeps();
+    getOrder.mockResolvedValue(
+      order({ transaction: tx(), gasless: true, signatureFeePayer: SPONSOR }),
+    );
+    const response = await POST(
+      postRequest({ mint: MINT, amount: '100.50' }),
+      { assetId: ASSET_ID },
+      deps,
+    );
+
+    expect(response.status).toBe(200);
+    expectActionHeaders(response);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const body = (await response.json()) as ActionPostResponse;
+    expect(body).toEqual({
+      type: 'external-link',
+      externalLink: `${ORIGIN}/?buy=nvidia&mint=${MINT}&amount=100.5`,
+      message: 'This order is gas-free and must be completed in Reiy.',
+    });
+    expect(body).not.toHaveProperty('transaction');
+  });
+
+  it('decides on the transaction signers, not on Jupiter’s gasless flag', async () => {
+    const { deps, getOrder } = makeDeps();
+    getOrder.mockResolvedValue(order({ gasless: true, signatureFeePayer: SPONSOR }));
+    const plain = (await (
+      await POST(postRequest(), { assetId: ASSET_ID }, deps)
+    ).json()) as ActionPostResponse;
+    expect(plain.type).toBe('transaction');
+
+    getOrder.mockResolvedValue(order({ transaction: SPONSORED_TX, gasless: false }));
+    const linked = (await (
+      await POST(postRequest(), { assetId: ASSET_ID }, deps)
+    ).json()) as ActionPostResponse;
+    expect(linked.type).toBe('external-link');
+  });
+
+  it('builds the app link from the request origin with every value URL-encoded', async () => {
+    const { deps, getOrder } = makeDeps();
+    getOrder.mockResolvedValue(order({ transaction: SPONSORED_TX }));
+    const request = new Request(
+      `http://localhost:3000/api/actions/rwa/${ASSET_ID}?mint=${MINT}&amount=0.000001`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ account: ACCOUNT }),
+      },
+    );
+    const body = (await (await POST(request, { assetId: ASSET_ID }, deps)).json()) as {
+      externalLink: string;
+    };
+    const link = new URL(body.externalLink);
+    expect(link.origin + link.pathname).toBe('http://localhost:3000/');
+    expect(Object.fromEntries(link.searchParams)).toEqual({
+      buy: ASSET_ID,
+      mint: MINT,
+      amount: '0.000001',
+    });
+  });
+
+  it.each([
+    ['not base64', 'BASE64TX!!'],
+    ['base64 of garbage', Buffer.from('definitely not a transaction').toString('base64')],
+  ])('maps a Jupiter transaction that is %s to a 502 Actions error', async (_label, tx) => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { deps, getOrder } = makeDeps();
+    getOrder.mockResolvedValue(order({ transaction: tx }));
+    await expectActionError(
+      await POST(postRequest(), { assetId: ASSET_ID }, deps),
+      502,
+      'jupiter request failed',
+    );
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringMatching(/undecodable transaction/));
   });
 
   it.each([

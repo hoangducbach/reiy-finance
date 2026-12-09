@@ -5,9 +5,11 @@ import type { ApiErrorBody } from '@/server/http';
 
 /**
  * Solana Actions spec version announced in `X-Action-Version` (spec §5.1). The installed
- * `@solana/actions-spec` types go up to v2.4, but our responses only use v2.2 features (the extra
- * `type: 'transaction'` on linked actions is ignored by v2.2 clients), and blink clients refuse
- * servers that announce a version above the one they support, so we stay on 2.2.1.
+ * `@solana/actions-spec` types go up to v2.4, but blink clients refuse servers that announce a
+ * version above the one they support, so we stay on 2.2.1. Our responses use v2.2 features (the
+ * extra `type: 'transaction'` on linked actions is ignored by v2.2 clients) plus one v2.3 feature:
+ * the `external-link` POST response for gasless orders, which a v2.2 client could not complete in
+ * the wallet anyway.
  */
 export const ACTION_VERSION = '2.2.1';
 
