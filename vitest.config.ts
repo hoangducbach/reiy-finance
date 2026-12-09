@@ -9,7 +9,11 @@ export default defineConfig({
   // apps/web/tsconfig.json keeps `jsx: preserve` for Next; tests need React's automatic runtime.
   oxc: { jsx: { runtime: 'automatic' } },
   test: {
-    include: ['packages/*/src/**/*.test.ts', 'apps/*/src/**/*.test.{ts,tsx}'],
+    include: [
+      'packages/*/src/**/*.test.ts',
+      'apps/*/src/**/*.test.{ts,tsx}',
+      'scripts/**/*.test.ts',
+    ],
     environment: 'node',
     restoreMocks: true,
   },
