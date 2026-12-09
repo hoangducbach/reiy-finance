@@ -6,8 +6,10 @@ export default defineConfig({
     // Mirrors the `@/*` path alias of apps/web/tsconfig.json.
     alias: { '@': fileURLToPath(new URL('./apps/web/src', import.meta.url)) },
   },
+  // apps/web/tsconfig.json keeps `jsx: preserve` for Next; tests need React's automatic runtime.
+  oxc: { jsx: { runtime: 'automatic' } },
   test: {
-    include: ['packages/*/src/**/*.test.ts', 'apps/*/src/**/*.test.ts'],
+    include: ['packages/*/src/**/*.test.ts', 'apps/*/src/**/*.test.{ts,tsx}'],
     environment: 'node',
     restoreMocks: true,
   },
