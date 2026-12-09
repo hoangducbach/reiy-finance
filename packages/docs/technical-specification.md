@@ -1,16 +1,16 @@
-# TÀI LIỆU ĐẶC TẢ KỸ THUẬT (TECHNICAL SPECIFICATIONS)
+# TECHNICAL SPECIFICATION
 
-**Dự án:** SolRWA Terminal — Nền tảng Giao dịch & Phân tích Cổ phiếu Token hóa Đa nhà phát hành trên Solana
-**Phiên bản:** v2026.12 (Production & Hackathon Architecture)
-**Ngăn xếp cốt lõi:** Next.js 15 (App Router BFF), TypeScript 5.x, Upstash Redis, @solana/kit & @solana/spl-token, @solana/actions, Jupiter Swap V2 API, CoinGecko Pro/Analyst API, Solana MCP Server & CoinGecko MCP Server.
+**Project:** SolRWA Terminal — Multi-Issuer Tokenized Stock Trading & Analytics Platform on Solana
+**Version:** v2026.12 (Production & Hackathon Architecture)
+**Core stack:** Next.js 15 (App Router BFF), TypeScript 5.x, Upstash Redis, @solana/kit & @solana/spl-token, @solana/actions, Jupiter Swap V2 API, CoinGecko Pro/Analyst API, Solana MCP Server & CoinGecko MCP Server.
 
 ---
 
-## 1. KIẾN TRÚC HỆ THỐNG & TÍCH HỢP DUAL-MCP (MODEL CONTEXT PROTOCOL)
+## 1. System Architecture & Dual-MCP Integration (Model Context Protocol)
 
-Hệ thống áp dụng mô hình Stateless Backend-for-Frontend (BFF) kết hợp Dual-MCP Architecture (sử dụng đồng thời Solana MCP Server và CoinGecko MCP Server) nhằm chuẩn hóa dữ liệu đa nguồn và kiểm chứng giao dịch trước khi ký.
+The system uses a Stateless Backend-for-Frontend (BFF) model combined with a Dual-MCP Architecture (Solana MCP Server and CoinGecko MCP Server used together). This normalizes multi-source data and verifies transactions before signing.
 
-### 1.1. Sơ đồ Luồng Dữ liệu & Tầng Kết nối
+### 1.1. Data Flow Diagram & Connectivity Layer
 
 ```
 [Client Browser / Embedded Wallet (Privy) / External Wallet (Phantom/Solflare)]
@@ -22,16 +22,16 @@ Hệ thống áp dụng mô hình Stateless Backend-for-Frontend (BFF) kết h�
        ▼
 [Next.js 15 BFF Edge & Node Runtime + Upstash Redis Cache]
        │
-       ├──► Geo-IP Middleware (Chặn thực thi Swap từ Hoa Kỳ - US Geofencing)
+       ├──► Geo-IP Middleware (blocks swap execution from the United States - US Geofencing)
        ├──► Token2022SafetyGuard (@solana/kit + @solana/spl-token + Helius RPC)
        ├──► CoinGecko RWA & Onchain Adapter (PRO_API_KEY / DEMO_API_KEY)
        ├──► Jupiter Swap V2 Meta-Aggregator (Metis + JupiterZ RFQ + Dflow + OKX)
        └──► ReferencePriceAdapter (Finnhub Free MVP <-> Pyth Pro / Massive Commercial)
 ```
 
-### 1.2. Cấu hình Dual-MCP Server cho Quy trình Phát triển & Kiểm thử Tự động
+### 1.2. Dual-MCP Server Configuration for Development & Automated Testing
 
-Để các AI Agent / IDE (Cursor, Claude Code) truy xuất trực tiếp tài liệu chuẩn của Solana và dữ liệu thị trường thực tế từ CoinGecko trong quá trình xây dựng và kiểm thử hồi quy, cấu hình tệp `.mcp.json` tại thư mục gốc dự án như sau:
+So that AI agents and IDEs (Cursor, Claude Code) can query Solana's official documentation and real market data from CoinGecko directly during construction and regression testing, configure the `.mcp.json` file at the project root as follows:
 
 ```json
 {
@@ -39,7 +39,7 @@ Hệ thống áp dụng mô hình Stateless Backend-for-Frontend (BFF) kết h�
     "solana-dev-mcp": {
       "command": "npx",
       "args": ["-y", "mcp-remote", "https://mcp.solana.com/mcp"],
-      "description": "Solana Official MCP: Truy vấn chuẩn Solana Docs, Token-2022 Extensions, @solana/kit và Solana Actions/Blinks"
+      "description": "Solana Official MCP: queries Solana docs, Token-2022 Extensions, @solana/kit and Solana Actions/Blinks"
     },
     "coingecko-mcp": {
       "command": "npx",
@@ -48,38 +48,38 @@ Hệ thống áp dụng mô hình Stateless Backend-for-Frontend (BFF) kết h�
         "COINGECKO_PRO_API_KEY": "${COINGECKO_PRO_API_KEY}",
         "COINGECKO_ENVIRONMENT": "pro"
       },
-      "description": "CoinGecko Official MCP: Truy xuất schema & dữ liệu trực tiếp từ /rwas/*, /onchain/* (GeckoTerminal) và /onchain/wallets/*"
+      "description": "CoinGecko Official MCP: retrieves schemas and live data from /rwas/*, /onchain/* (GeckoTerminal) and /onchain/wallets/*"
     }
   }
 }
 ```
 
-Vai trò kỹ thuật của từng MCP Server trong hệ thống:
+The technical role of each MCP server in the system:
 
 **Solana MCP** (`https://mcp.solana.com/mcp`):
-- Cung cấp công cụ `Solana_Expert__Ask_For_Help` và `Solana_Documentation_Search` để đối chiếu cấu trúc byte của các tiện ích mở rộng Token-2022 (ScaledUiAmountConfig, PausableConfig, PermanentDelegate, TransferHook) theo đúng phiên bản `@solana/spl-token` mới nhất.
-- Kiểm chứng chuẩn giao dịch phiên bản (VersionedTransaction v0) và đặc tả header CORS của Solana Actions v2.
+- Provides the tools `Solana_Expert__Ask_For_Help` and `Solana_Documentation_Search` to verify the byte layout of Token-2022 extensions (ScaledUiAmountConfig, PausableConfig, PermanentDelegate, TransferHook) against the latest `@solana/spl-token` release.
+- Validates the transaction version standard (VersionedTransaction v0) and the CORS header specification for Solana Actions v2.
 
 **CoinGecko MCP** (`@coingecko/coingecko-mcp`):
-- Xác thực cấu trúc phản hồi (JSON Schema) của nhóm endpoint mới `/api/v3/rwas/*` (ra mắt cuối năm 2026) và nhóm `/api/v3/onchain/wallets/{address}/*`.
-- Kiểm thử bộ lọc `networks=solana` để phòng ngừa lỗi HTTP 400 Bad Request khi truy vấn danh mục ví.
+- Validates the response structure (JSON Schema) of the new `/api/v3/rwas/*` endpoint group (launched late 2026) and the `/api/v3/onchain/wallets/{address}/*` group.
+- Tests the `networks=solana` filter to prevent HTTP 400 Bad Request errors when querying wallet portfolios.
 
 ---
 
-## 2. ĐẶC TẢ SOLANA TOKEN-2022 & LÁ CHẮN AN TOÀN (Token2022SafetyGuard)
+## 2. Solana Token-2022 Specification & Safety Shield (Token2022SafetyGuard)
 
-Theo tài liệu chính thức của Solana (SPL Token-2022 Program ID: `TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb`), các cổ phiếu token hóa như xStocks (Backed) sử dụng Token-2022 để thực thi các nghiệp vụ chứng khoán truyền thống (chia tách cổ phiếu, tái đầu tư cổ tức, tạm ngừng giao dịch khẩn cấp và thu hồi theo yêu cầu pháp lý).
+According to the official Solana documentation (SPL Token-2022 Program ID: `TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb`), tokenized stocks such as xStocks (Backed) use Token-2022 to run traditional securities operations: stock splits, dividend reinvestment, emergency trading suspension, and recalls under legal requests.
 
-### 2.1. Phân tích 4 Token Extensions Trọng yếu
+### 2.1. Analysis of the 4 Critical Token Extensions
 
-| Extension | Type Enum (`@solana/spl-token`) | Tác động Kinh tế & Kỹ thuật | Quy tắc Bắt buộc tại SolRWA Terminal |
+| Extension | Type Enum (`@solana/spl-token`) | Economic & Technical Impact | Mandatory Rule at SolRWA Terminal |
 |---|---|---|---|
-| Scaled UI Amount | `ExtensionType.ScaledUiAmount` | Tài khoản Mint lưu trường `multiplier` (f64) và `newMultiplier` + `newMultiplierEffectiveTimestamp`. Số dư hiển thị bằng `raw_amount * active_multiplier`, nhưng số dư lưu trữ thực tế trên chuỗi (`raw_amount`) không đổi. | Mọi tham số `amount` gửi tới Jupiter Swap V2 bắt buộc tính theo Raw Base Units (`<= raw_balance`). Không bao giờ lấy số dư đã nhân hệ số làm trần lệnh bán. |
-| Pausable | `ExtensionType.Pausable` | Tài khoản Mint chứa trạng thái boolean `paused`. Khi `paused === true`, mọi lệnh Transfer, MintTo, Burn đều thất bại trên runtime của Solana. | Kiểm tra nóng qua RPC trước khi dựng giao dịch. Nếu `paused === true`, vô hiệu hóa nút Mua/Bán và hiển thị mã lỗi `MINT_PAUSED_BY_ISSUER`. |
-| Permanent Delegate | `ExtensionType.PermanentDelegate` | Cấp quyền cho một địa chỉ ủy quyền vĩnh viễn của nhà phát hành có thể chuyển hoặc đốt token từ bất kỳ tài khoản token nào mà không cần chữ ký chủ ví. | Bắt buộc hiển thị huy hiệu minh bạch quyền kiểm soát nhà phát hành trong bảng thông tin chi tiết token. |
-| Transfer Hook | `ExtensionType.TransferHook` | Gọi tới một chương trình kiểm tra danh sách trắng/đen (KYC/AML) mỗi khi token được chuyển giao. | Truyền đầy đủ các tài khoản phụ trợ (`extraAccountMetaList`) thông qua Jupiter router; cấm giao dịch ngang hàng trực tiếp bỏ qua router. |
+| Scaled UI Amount | `ExtensionType.ScaledUiAmount` | The Mint account stores a `multiplier` (f64) field plus `newMultiplier` and `newMultiplierEffectiveTimestamp`. The displayed balance is `raw_amount * active_multiplier`, but the stored on-chain balance (`raw_amount`) does not change. | Every `amount` parameter sent to Jupiter Swap V2 must be computed in Raw Base Units (`<= raw_balance`). Never use the multiplied balance as the cap for a sell order. |
+| Pausable | `ExtensionType.Pausable` | The Mint account holds a boolean `paused` state. When `paused === true`, every Transfer, MintTo and Burn fails at the Solana runtime. | Check the state live via RPC before building a transaction. If `paused === true`, disable the Buy/Sell buttons and show the error code `MINT_PAUSED_BY_ISSUER`. |
+| Permanent Delegate | `ExtensionType.PermanentDelegate` | Grants a permanent delegate address controlled by the issuer the right to transfer or burn tokens from any token account without the holder's signature. | Must display a transparency badge disclosing issuer control in the token details panel. |
+| Transfer Hook | `ExtensionType.TransferHook` | Calls a whitelist/blacklist (KYC/AML) verification program on every token transfer. | Pass all required auxiliary accounts (`extraAccountMetaList`) through the Jupiter router. Direct peer-to-peer transfers that bypass the router are prohibited. |
 
-### 2.2. Thuật toán Tính toán & Kiểm tra Tiền giao dịch (TypeScript Implementation)
+### 2.2. Calculation Algorithm & Transaction Amount Checks (TypeScript Implementation)
 
 ```typescript
 import { createSolanaRpc, address } from '@solana/kit';
@@ -106,7 +106,7 @@ export interface TokenSafetyReport {
   blockReason?: 'MINT_PAUSED_BY_ISSUER' | 'MULTIPLIER_TRANSITION_WINDOW';
 }
 
-const MULTIPLIER_GUARD_WINDOW_SEC = 15 * 60; // Khóa mua ±15 phút quanh thời điểm đổi hệ số
+const MULTIPLIER_GUARD_WINDOW_SEC = 15 * 60; // Lock buying ±15 minutes around a multiplier change
 
 export async function inspectRwaMintSafety(
   rpcUrl: string,
@@ -139,11 +139,11 @@ export async function inspectRwaMintSafety(
   const mint = await getMint(connection, mintPubkey, 'confirmed', TOKEN_2022_PROGRAM_ID);
   const nowSec = Math.floor(Date.now() / 1000);
 
-  // 1. Kiểm tra Pausable Extension
+  // 1. Check Pausable extension
   const pausable = getPausableConfig(mint);
   const isPaused = Boolean(pausable?.paused);
 
-  // 2. Kiểm tra Scaled UI Amount Extension
+  // 2. Check Scaled UI Amount extension
   const scaledConfig = getScaledUiAmountConfig(mint);
   let activeMultiplier = 1;
   let inMultiplierTransitionWindow = false;
@@ -158,7 +158,7 @@ export async function inspectRwaMintSafety(
     }
   }
 
-  // 3. Kiểm tra Permanent Delegate & Transfer Hook
+  // 3. Check Permanent Delegate & Transfer Hook
   const permDelegate = getPermanentDelegate(mint);
   const transferHook = getTransferHook(mint);
 
@@ -184,8 +184,8 @@ export async function inspectRwaMintSafety(
 }
 
 /**
- * Quy tắc bất biến: Tính số lượng nguyên tử (Raw Amount) gửi lên Jupiter.
- * Luôn kẹp trần theo rawBalance thực tế trên chuỗi.
+ * Invariant: compute the raw amount (atomic units) sent to Jupiter.
+ * Always capped by the actual on-chain raw balance.
  */
 export function computeSafeSellRawAmount(params: {
   desiredUiAmount: number;
@@ -203,60 +203,60 @@ export function computeSafeSellRawAmount(params: {
 
 ---
 
-## 3. ĐẶC TẢ TÍCH HỢP COINGECKO API (RWA, ONCHAIN & WALLETS)
+## 3. CoinGecko API Integration Specification (RWA, Onchain & Wallets)
 
-Tất cả yêu cầu tới CoinGecko được gọi từ tầng Next.js BFF sử dụng header xác thực `x-cg-pro-api-key` (hoặc `x-cg-demo-api-key` cho môi trường thử nghiệm) và đi qua lớp đệm Upstash Redis.
+All requests to CoinGecko are made from the Next.js BFF layer using the `x-cg-pro-api-key` authentication header (or `x-cg-demo-api-key` for the test environment), and pass through an Upstash Redis cache layer.
 
-### 3.1. Nhóm CoinGecko RWA Endpoints (`/api/v3/rwas/*`)
+### 3.1. CoinGecko RWA Endpoints (`/api/v3/rwas/*`)
 
 **`GET /api/v3/rwas/list`** (Redis TTL: 900s)
-- Mục đích: Lấy danh mục toàn bộ tài sản RWA cơ sở (bao gồm cả tài sản chưa token hóa được bổ sung từ ngày 18/11/2026) để lập chỉ mục tìm kiếm và ánh xạ `rwa_id` (ví dụ: `nvidia`, `spdr-s-p-500-etf`).
-- Tham số: `asset_type` (`stock`, `etf`, `commodity`, `treasury`, `private_credit`).
+- Purpose: Retrieve the full catalog of underlying RWA assets (including untokenized assets added since 18/11/2026) to build the search index and map `rwa_id` values (e.g. `nvidia`, `spdr-s-p-500-etf`).
+- Parameters: `asset_type` (`stock`, `etf`, `commodity`, `treasury`, `private_credit`).
 
 **`GET /api/v3/rwas/markets`** (Redis TTL: 60s)
-- Mục đích: Cung cấp dữ liệu cho bảng Multi-Issuer Screener hợp nhất.
-- Tham số bắt buộc:
+- Purpose: Provide data for the unified Multi-Issuer Screener table.
+- Required parameters:
   - `vs_currency=usd`
-  - `per_page=250` (tối đa cho phép)
-  - `include_non_tokenized=false` (mặc định chỉ hiển thị tài sản đã có token; chuyển sang `true` khi người dùng bật bộ lọc tài sản tiềm năng/Pipeline).
+  - `per_page=250` (maximum allowed)
+  - `include_non_tokenized=false` (default: show only assets that already have tokens; switch to `true` when the user enables the potential-assets / Pipeline filter).
 
 **`GET /api/v3/rwas/{id}`** (Redis TTL: 60s)
-- Mục đích: Lấy dữ liệu chi tiết một tài sản cơ sở cùng toàn bộ danh sách token phát hành đa chuỗi.
-- Tham số bắt buộc:
-  - `tokens=true` (trả về danh sách contract address theo từng nhà phát hành như xStocks, Ondo)
+- Purpose: Retrieve detailed data for one underlying asset, including all issued multi-chain tokens.
+- Required parameters:
+  - `tokens=true` (returns the contract addresses per issuer, such as xStocks and Ondo)
   - `tokenized_market_data=true`
-  - `perps_market_data=true` (dữ liệu hợp đồng tương lai vĩnh cửu RWA nếu có)
-- Logic lọc phía BFF: Lọc mảng `tokens` theo `network === "solana"` để hiển thị các biến thể giao dịch trực tiếp trên Solana.
+  - `perps_market_data=true` (RWA perpetual futures data, where available)
+- BFF filtering logic: Filter the `tokens` array by `network === "solana"` to display the variants tradable directly on Solana.
 
-**`GET /api/v3/rwas/{id}/tickers`** (Redis TTL: 60s, yêu cầu gói Basic+)
-- Mục đích: Đối chiếu thanh khoản và độ trượt giá giữa các sàn DEX Solana và sàn tập trung (CEX).
-- Tham số: `include_exchange_logo=true`, `depth=true` (trả về `cost_to_move_up_usd` và `cost_to_move_down_usd` ở biên độ 2%), `order=volume_desc`.
+**`GET /api/v3/rwas/{id}/tickers`** (Redis TTL: 60s, requires Basic+ plan)
+- Purpose: Compare liquidity and slippage between Solana DEXs and centralized exchanges (CEX).
+- Parameters: `include_exchange_logo=true`, `depth=true` (returns `cost_to_move_up_usd` and `cost_to_move_down_usd` at a 2% band), `order=volume_desc`.
 
-**`GET /api/v3/rwas/{id}/market_chart`** (Redis TTL: 60s cho `days=1`, 900s cho `days > 1`, yêu cầu gói Basic+)
-- Mục đích: Vẽ biểu đồ lịch sử giá so sánh với giá phiên Mỹ (dữ liệu cổ phiếu lưu trữ từ 01/07/2025).
-- Tham số: `vs_currency=usd`, `days=1` (trả về độ phân giải 5 phút) hoặc `days=7` / `30` (trả về độ phân giải theo giờ).
+**`GET /api/v3/rwas/{id}/market_chart`** (Redis TTL: 60s for `days=1`, 900s for `days > 1`, requires Basic+ plan)
+- Purpose: Chart historical price compared with the US session price (stock data archived from 01/07/2025).
+- Parameters: `vs_currency=usd`, `days=1` (returns 5-minute resolution) or `days=7` / `30` (returns hourly resolution).
 
-### 3.2. Nhóm CoinGecko Onchain (GeckoTerminal) & Solana Wallets Endpoints
+### 3.2. CoinGecko Onchain (GeckoTerminal) & Solana Wallets Endpoints
 
-| Endpoint | Gói tối thiểu | Redis TTL | Ràng buộc Kỹ thuật & Xử lý Lỗi |
+| Endpoint | Minimum plan | Redis TTL | Technical Constraints & Error Handling |
 |---|---|---|---|
-| `GET /api/v3/onchain/simple/networks/solana/token_price/{addresses}` | Demo+ | 15s | Truyền danh sách tối đa 30 địa chỉ Mint cách nhau bởi dấu phẩy; kèm `include_total_reserve_in_usd=true` để gom tổng thanh khoản DEX Solana. |
-| `GET /api/v3/onchain/networks/solana/tokens/{address}/info` | Demo+ | 300s | Kiểm tra điểm tin cậy `gt_score`, trạng thái `mint_authority`, `freeze_authority` và cờ cảnh báo `is_honeypot`. |
-| `GET /api/v3/onchain/networks/solana/tokens/{address}/top_holders` | Analyst+ | 600s | Trên Solana giới hạn tối đa 40 ví nắm giữ lớn nhất (khác với 50 trên EVM); hiển thị nhãn `wallet_tag` (ví dụ: `Liquidity Pool`, `Issuer Treasury`). |
-| `GET /api/v3/onchain/wallets/{address}/balances` | Analyst+ | 30s | **QUY TẮC CỨNG:** Bắt buộc truyền `networks=solana`. Không được trộn mạng EVM trong cùng một lời gọi vì API sẽ trả về HTTP 400 Bad Request. Nếu `balance` trả về `null` (do token mới), dùng `balance_raw / 10^decimals`. |
-| `GET /api/v3/onchain/wallets/{address}/pnl` | Analyst+ | 60s | **QUY TẮC CỨNG:** Bắt buộc truyền `networks=solana`. Trả về `realized_pnl_usd`, `unrealized_pnl_usd` và giá vốn trung bình theo từng token RWA trong ví. |
+| `GET /api/v3/onchain/simple/networks/solana/token_price/{addresses}` | Demo+ | 15s | Pass up to 30 mint addresses separated by commas; include `include_total_reserve_in_usd=true` to aggregate total Solana DEX liquidity. |
+| `GET /api/v3/onchain/networks/solana/tokens/{address}/info` | Demo+ | 300s | Check the `gt_score` reliability score, `mint_authority` and `freeze_authority` status, and the `is_honeypot` warning flag. |
+| `GET /api/v3/onchain/networks/solana/tokens/{address}/top_holders` | Analyst+ | 600s | On Solana, a maximum of 40 top holders is returned (versus 50 on EVM); display the `wallet_tag` label (e.g. `Liquidity Pool`, `Issuer Treasury`). |
+| `GET /api/v3/onchain/wallets/{address}/balances` | Analyst+ | 30s | **HARD RULE:** `networks=solana` is mandatory. Never mix EVM networks in the same call, because the API returns HTTP 400 Bad Request. If `balance` returns `null` (for new tokens), use `balance_raw / 10^decimals`. |
+| `GET /api/v3/onchain/wallets/{address}/pnl` | Analyst+ | 60s | **HARD RULE:** `networks=solana` is mandatory. Returns `realized_pnl_usd`, `unrealized_pnl_usd` and the average cost basis per RWA token in the wallet. |
 
-**Điều khoản Ghi nguồn Bắt buộc (Attribution Requirement):** Mọi thành phần giao diện hiển thị dữ liệu giá onchain, biểu đồ pool hoặc danh sách người nắm giữ từ nhóm `/onchain/*` phải hiển thị rõ logo GeckoTerminal và dòng chữ **"Powered by CoinGecko API"**.
+**Mandatory Attribution Requirement:** Every UI component that displays onchain price data, pool charts or holder lists from the `/onchain/*` group must clearly show the GeckoTerminal logo and the text **"Powered by CoinGecko API"**.
 
 ---
 
-## 4. ĐẶC TẢ THỰC THI GIAO DỊCH: JUPITER SWAP V2 GASLESS & ONDO ROUTING
+## 4. Transaction Execution Specification: Jupiter Swap V2 Gasless & Ondo Routing
 
-SolRWA Terminal sử dụng Jupiter Swap V2 API (`https://api.jup.ag/swap/v2`) làm bộ định tuyến meta-aggregator duy nhất, kết hợp đồng thời thanh khoản AMM (Metis), tạo lập thị trường RFQ (JupiterZ), Dflow và OKX DEX.
+SolRWA Terminal uses the Jupiter Swap V2 API (`https://api.jup.ag/swap/v2`) as its sole meta-aggregator router, combining AMM liquidity (Metis), RFQ market making (JupiterZ), Dflow and OKX DEX simultaneously.
 
-### 4.1. Quy tắc Ép cặp Thanh toán Ondo Stocks (OndoRoutingGuard)
+### 4.1. Ondo Stocks Pair Enforcement Rule (OndoRoutingGuard)
 
-Theo đặc tả thanh khoản của Ondo Global Markets trên Solana, các token cổ phiếu của Ondo (như NVDAon, TSLAon, AAPLon) chỉ được định tuyến thanh khoản trực tiếp qua cặp USDC (`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`).
+According to the liquidity specification of Ondo Global Markets on Solana, Ondo stock tokens (such as NVDAon, TSLAon, AAPLon) are routed only directly through the USDC pair (`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`).
 
 ```typescript
 export const SOLANA_USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
@@ -284,22 +284,22 @@ export function enforceIssuerPairConstraints(params: SwapQuoteParams): SwapQuote
 }
 ```
 
-### 4.2. Luồng Khớp lệnh 2 Bước (`/order` → `/execute`) & Tự động Gasless
+### 4.2. Two-Step Order Flow (`/order` → `/execute`) & Automatic Gasless Execution
 
-**Bước 1 — Lấy báo giá & Giao dịch chưa ký (`GET https://api.jup.ag/swap/v2/order`):**
-- Chi phí: 1 credit / yêu cầu.
-- Tham số chính:
-  - `inputMint`: Địa chỉ Mint tài sản bán (ví dụ: USDC).
-  - `outputMint`: Địa chỉ Mint tài sản RWA mua (ví dụ: NVDAx hoặc NVDAon).
-  - `amount`: Số lượng tính bằng Raw Base Units (đã qua kiểm duyệt của `computeSafeSellRawAmount`).
-  - `taker`: Địa chỉ ví người dùng (Privy Embedded Wallet hoặc Phantom).
-  - `referralAccount` & `referralFee`: Địa chỉ ví nhận hoa hồng nền tảng (50 đến 255 bps).
-- Cơ chế Gasless tự động: Khi ví `taker` có số dư SOL nhỏ hơn 0.01 SOL (ví dụ ví Privy mới tạo chỉ nạp USDC), Jupiter Swap V2 tự động tài trợ phí mạng (`signatureFeePayer` khác với `taker`) và khấu trừ một phần nhỏ từ tài sản hoán đổi. BFF kiểm tra trường `signatureFeePayer !== taker` để hiển thị huy hiệu "0 SOL Gasless" trên giao diện.
+**Step 1 — Get quote & unsigned transaction (`GET https://api.jup.ag/swap/v2/order`):**
+- Cost: 1 credit per request.
+- Main parameters:
+  - `inputMint`: Mint address of the asset being sold (e.g. USDC).
+  - `outputMint`: Mint address of the RWA asset being bought (e.g. NVDAx or NVDAon).
+  - `amount`: Quantity in Raw Base Units (validated by `computeSafeSellRawAmount`).
+  - `taker`: User wallet address (Privy Embedded Wallet or Phantom).
+  - `referralAccount` & `referralFee`: Platform fee-receiving wallet address (50 to 255 bps).
+- Automatic gasless mechanism: When the `taker` wallet holds less than 0.01 SOL (for example, a newly created Privy wallet funded only with USDC), Jupiter Swap V2 automatically pays the network fee (`signatureFeePayer` differs from `taker`) and deducts a small portion from the swapped asset. The BFF checks `signatureFeePayer !== taker` to display the "0 SOL Gasless" badge in the UI.
 
-**Bước 2 — Ký phía Client & Gửi thực thi (`POST https://api.jup.ag/swap/v2/execute`):**
-- Chi phí: 0 credit (miễn phí).
-- Người dùng ký chuỗi Base64 transaction từ Bước 1 thông qua Privy SDK (`signTransaction`) hoặc chuẩn Solana Wallet Standard.
-- Client gửi về BFF và BFF chuyển tiếp tới `/swap/v2/execute`:
+**Step 2 — Client-side signing & execution (`POST https://api.jup.ag/swap/v2/execute`):**
+- Cost: 0 credits (free).
+- The user signs the Base64 transaction from Step 1 through the Privy SDK (`signTransaction`) or the Solana Wallet Standard.
+- The client sends it to the BFF, and the BFF forwards it to `/swap/v2/execute`:
 
 ```json
 {
@@ -308,17 +308,17 @@ export function enforceIssuerPairConstraints(params: SwapQuoteParams): SwapQuote
 }
 ```
 
-Jupiter tự động quản lý hàng đợi ưu tiên (priority fees), gửi giao dịch qua nhiều nút RPC và trả về trạng thái `Success` kèm `signature` khi giao dịch hạ cánh trên Solana Mainnet. Ngay sau khi nhận trạng thái `Success`, BFF thực hiện **DEL khóa bộ đệm Redis của ví taker** để cập nhật số dư và PnL tức thì.
+Jupiter automatically manages the priority queue (priority fees), sends the transaction through multiple RPC nodes, and returns a `Success` status with the `signature` once the transaction lands on Solana Mainnet. Immediately after receiving `Success`, the BFF **DELETES the Redis cache key of the taker wallet** so that the balance and PnL update instantly.
 
 ---
 
-## 5. ĐẶC TẢ SOLANA ACTIONS & BLINKS (`/api/actions/rwa/[assetId]`)
+## 5. Solana Actions & Blinks Specification (`/api/actions/rwa/[assetId]`)
 
-Để hỗ trợ chia sẻ giao dịch trực tiếp trên X (Twitter), Telegram và dial.to, hệ thống triển khai chuẩn Solana Actions Specification v2 thông qua gói `@solana/actions`.
+To support sharing transactions directly on X (Twitter), Telegram and dial.to, the system implements the Solana Actions Specification v2 through the `@solana/actions` package.
 
-### 5.1. Yêu cầu CORS & Metadata Bắt buộc
+### 5.1. Mandatory CORS Headers & Metadata
 
-Tất cả các route dưới `/api/actions/*` và tệp `/actions.json` tại thư mục gốc phải trả về bộ header CORS tiêu chuẩn của Solana Actions:
+All routes under `/api/actions/*` and the `/actions.json` file at the root must return the standard Solana Actions CORS header set:
 
 ```typescript
 import { createActionHeaders, ActionGetResponse, ActionPostResponse } from '@solana/actions';
@@ -328,35 +328,35 @@ export const ACTION_HEADERS = createActionHeaders({
   actionVersion: '2.2.1',
 });
 
-// Bắt buộc hỗ trợ HTTP OPTIONS cho kiểm tra preflight của Blink clients
+// Required: support HTTP OPTIONS for Blink client preflight checks
 export async function OPTIONS() {
   return new Response(null, { status: 204, headers: ACTION_HEADERS });
 }
 ```
 
-### 5.2. Hợp đồng GET & POST cho Thẻ Mua Nhanh Cổ phiếu
+### 5.2. GET & POST Contract for the Quick-Buy Stock Card
 
 **`GET /api/actions/rwa/[assetId]?mint={MINT_ADDRESS}`:**
-- BFF gọi `inspectRwaMintSafety` trước khi trả về metadata. Nếu token đang bị Pausable, trả về `disabled: true` kèm thông báo lý do trên thẻ Blink.
-- Trả về các nút mua nhanh bằng USDC ($25, $100, $500) và ô nhập số tiền tùy chỉnh (`amount`).
+- The BFF calls `inspectRwaMintSafety` before returning metadata. If the token is Pausable, it returns `disabled: true` with the reason message on the Blink card.
+- Returns quick-buy buttons in USDC ($25, $100, $500) and a custom amount input field (`amount`).
 
 **`POST /api/actions/rwa/[assetId]?mint={MINT_ADDRESS}&amount={USDC_AMOUNT}`:**
-- Nhận `{ account: "<USER_PUBKEY>" }` từ Blink client.
-- Áp dụng `enforceIssuerPairConstraints` (đảm bảo đầu vào là `SOLANA_USDC_MINT`).
-- Gọi `GET https://api.jup.ag/swap/v2/order` với `taker = account` và trả về đối tượng `ActionPostResponse` chứa chuỗi transaction chưa ký để ví người dùng ký trực tiếp trên dòng tin mạng xã hội.
+- Receives `{ account: "<USER_PUBKEY>" }` from the Blink client.
+- Applies `enforceIssuerPairConstraints` (ensures the input is `SOLANA_USDC_MINT`).
+- Calls `GET https://api.jup.ag/swap/v2/order` with `taker = account` and returns an `ActionPostResponse` object containing the unsigned transaction, so the user's wallet can sign it directly in the social media feed.
 
 ---
 
-## 6. BẢO MẬT, TUÂN THỦ PHÁP LÝ & CHIẾN LƯỢC DỮ LIỆU TRADFI
+## 6. Security, Legal Compliance & TradFi Data Strategy
 
-### 6.1. Geofencing & Kiểm soát Truy cập (Edge Middleware)
+### 6.1. Geofencing & Access Control (Edge Middleware)
 
-- **Chặn khu vực Hoa Kỳ (US Geofencing):** Tầng Vercel/Next.js Edge Middleware kiểm tra header vị trí địa lý (`x-vercel-ip-country === 'US'`). Mọi yêu cầu tới các endpoint thực thi giao dịch (`/api/swap/*`, `/api/actions/*`) từ địa chỉ IP Hoa Kỳ bị từ chối với mã HTTP **451 Unavailable For Legal Reasons**.
-- **Nhãn cảnh báo cấu trúc pháp lý:** Các token thuộc nhóm quyền tham gia khoản vay (như `tOPENAI` của Tessera) được gắn cờ `legalStructure: 'LOAN_PARTICIPATION'` trong cơ sở dữ liệu cấu hình và yêu cầu xác nhận hiển thị rõ không có quyền biểu quyết hay cổ tức.
+- **United States Geofencing:** The Vercel/Next.js Edge Middleware checks the geolocation header (`x-vercel-ip-country === 'US'`). Every request to the transaction execution endpoints (`/api/swap/*`, `/api/actions/*`) from a US IP address is rejected with HTTP status **451 Unavailable For Legal Reasons**.
+- **Legal structure labels:** Tokens in the loan-participation category (such as Tessera's `tOPENAI`) are flagged with `legalStructure: 'LOAN_PARTICIPATION'` in the configuration database, and the UI must clearly confirm that the holder has no voting rights and no dividend entitlement.
 
-### 6.2. Kiến trúc Hoán đổi Nguồn Giá Tham chiếu Mỹ (ReferencePriceAdapter)
+### 6.2. US Reference Price Source Swap Architecture (ReferencePriceAdapter)
 
-Nhằm giải quyết việc Pyth Core ngừng cấp miễn phí nguồn giá cổ phiếu Mỹ ngoài giờ từ ngày 15/06/2026, hệ thống tách biệt nguồn giá tham chiếu thông qua giao diện `ReferencePriceAdapter`:
+Because Pyth Core stops providing free US stock price feeds outside market hours from 15/06/2026, the system separates the reference price source behind the `ReferencePriceAdapter` interface:
 
 ```typescript
 export type MarketSessionState = 'REGULAR' | 'PRE_MARKET' | 'AFTER_HOURS' | 'CLOSED';
@@ -374,19 +374,19 @@ export interface ReferencePriceAdapter {
 }
 ```
 
-- **Chế độ MVP / Hackathon (`USE_COMMERCIAL_TRADFI_FEED=false`):** Sử dụng Finnhub Free API kết hợp bộ đệm Redis TTL 60s để phân loại 4 trạng thái phiên giao dịch NYSE/NASDAQ theo múi giờ `America/New_York` (ET).
-- **Chế độ Thương mại (`USE_COMMERCIAL_TRADFI_FEED=true`):** Chuyển đổi qua biến môi trường sang nguồn cấp dữ liệu có giấy phép phân phối thương mại (Massive Stocks Business hoặc Pyth Pro) mà không làm thay đổi cấu trúc dữ liệu trả về cho giao diện người dùng.
+- **MVP / Hackathon mode (`USE_COMMERCIAL_TRADFI_FEED=false`):** Uses the Finnhub Free API with a 60s Redis TTL cache to classify the 4 NYSE/NASDAQ trading session states in the `America/New_York` (ET) time zone.
+- **Commercial mode (`USE_COMMERCIAL_TRADFI_FEED=true`):** Switch via environment variable to a commercially licensed data feed (Massive Stocks Business or Pyth Pro) without changing the data structure returned to the UI.
 
 ---
 
-## 7. DANH SÁCH BIẾN MÔI TRƯỜNG (ENVIRONMENT VARIABLES)
+## 7. Environment Variables
 
 ```bash
 # Solana RPC & Program Configuration
 SOLANA_RPC_URL="https://mainnet.helius-rpc.com/?api-key=YOUR_KEY"
 NEXT_PUBLIC_SOLANA_CLUSTER="mainnet-beta"
 
-# CoinGecko API (Server-side only)
+# CoinGecko API (server-side only)
 COINGECKO_PRO_API_KEY="CG-XXXXXXXXXXXXXXXXXXXX"
 COINGECKO_BASE_URL="https://pro-api.coingecko.com/api/v3"
 
