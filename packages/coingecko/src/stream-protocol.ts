@@ -14,13 +14,17 @@
  * and the update keys `c` (channel code), `n` (network), `ta` (token address),
  * `p` (USD price), `pp` (24h change %), `m` (USD market cap).
  *
- * TODO(coingecko-ws): confirm against a live stream (the docs could not be
- * fetched while this was written):
- * - `v` is read as 24h USD volume and `t` as the update time (seconds or ms);
- * - whether updates arrive bare or wrapped as `{ identifier, message }`;
- * - whether heartbeats are WebSocket ping frames only or also JSON
- *   `{ "type": "ping" }` messages (both are handled);
- * - the exact shape of auth and plan errors (matched loosely below).
+ * Confirmed against the live stream on 2026-12-09 with a pro key (frames are
+ * kept as regression fixtures in stream-protocol.test.ts): the socket first
+ * sends `{ code: 3000, message: 'Connection established' }` and a `welcome`;
+ * each token gets a `{ code: 2000, message: 'Subscription successful ...' }`
+ * ack; updates arrive bare with `t` in seconds, `v` as 24h USD volume, plus
+ * `pa` (top pool), `r` and `tr` (reserves), which are not used; the server
+ * sends JSON `{ type: 'ping' }` every 10 s and kept the socket open without
+ * replies.
+ *
+ * TODO(coingecko-ws): the exact shape of auth and plan errors is still
+ * unconfirmed (matched loosely below).
  * Parsing is tolerant on purpose: unknown or malformed messages are ignored.
  */
 
@@ -63,6 +67,8 @@ const AUTH_OR_PLAN_ERROR =
   /unauthori[sz]ed|forbidden|invalid api key|api key|access denied|not (?:allowed|permitted)|upgrade|plan/i;
 /** Success code the server uses for unsubscribe replies. */
 const SUCCESS_CODE = 2000;
+/** Banner sent right after the socket opens (`{ code: 3000, message: 'Connection established' }`). */
+const CONNECTED_CODE = 3000;
 const MS_THRESHOLD = 1e12;
 
 /** Stream URL with the key in the query string. Never log the result. */
@@ -194,6 +200,7 @@ export function parseServerMessage(raw: string, now: () => number = Date.now): S
         ? payload.error
         : undefined;
   if (code === SUCCESS_CODE) return { kind: 'ignored' };
+  if (code === CONNECTED_CODE) return { kind: 'welcome' };
   if (text !== undefined && (code !== undefined || payload.error !== undefined)) {
     const fatal =
       code === 401 ||

@@ -53,3 +53,43 @@ describe('stream protocol', () => {
     });
   });
 });
+
+/** Frames captured from the live stream (2026-12-09) with a pro key. */
+const LIVE_FRAMES = {
+  established: '{"code":3000,"message":"Connection established","uuid":"WwBoyxLSdvgUmm_w5ekq1"}',
+  welcome: '{"type":"welcome","sid":"WwBoyxLSdvgUmm_w5ekq1"}',
+  confirm:
+    '{"type":"confirm_subscription","identifier":"{\\"channel\\":\\"OnchainSimpleTokenPrice\\"}"}',
+  tokenAck: `{"code":2000,"message":"Subscription successful for solana:${MINT}"}`,
+  ping: '{"type":"ping","message":1796807989}',
+  price:
+    '{"c":"G1","m":121864023.19959554,"n":"solana","p":129.31225317412571,"pa":"49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6","pp":-3.8920852945552498,"r":2344667.0854,"t":1796807981,"ta":"Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh","tr":3963354.3207792854,"v":8746952.5612888}',
+};
+
+describe('stream protocol against live frames', () => {
+  it('treats the connection banner as non-fatal and not an error', () => {
+    expect(parseServerMessage(LIVE_FRAMES.established).kind).not.toBe('error');
+  });
+
+  it('classifies welcome, confirm, ping and the per-token ack', () => {
+    expect(parseServerMessage(LIVE_FRAMES.welcome)).toEqual({ kind: 'welcome' });
+    expect(parseServerMessage(LIVE_FRAMES.confirm)).toEqual({ kind: 'confirm_subscription' });
+    expect(parseServerMessage(LIVE_FRAMES.ping)).toEqual({ kind: 'ping' });
+    expect(parseServerMessage(LIVE_FRAMES.tokenAck)).toEqual({ kind: 'ignored' });
+  });
+
+  it('parses a bare price update with t in seconds and v as 24h volume', () => {
+    expect(parseServerMessage(LIVE_FRAMES.price)).toEqual({
+      kind: 'price',
+      update: {
+        network: 'solana',
+        tokenAddress: 'Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh',
+        priceUsd: 129.31225317412571,
+        change24hPct: -3.8920852945552498,
+        marketCapUsd: 121864023.19959554,
+        volume24hUsd: 8746952.5612888,
+        ts: 1796807981000,
+      },
+    });
+  });
+});
