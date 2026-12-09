@@ -206,53 +206,75 @@ export function computeSafeSellRawAmount(params: {
 
 ## 3. CoinGecko API Integration Specification (RWA, Onchain & Wallets)
 
-All requests to CoinGecko are made from the Next.js BFF layer using the `x-cg-pro-api-key` authentication header (or `x-cg-demo-api-key` for the test environment), and pass through an Upstash Redis cache layer.
+All requests to CoinGecko are made from the BFF layer through `@reiy/coingecko`. Each request sends the `x-cg-pro-api-key` header (or `x-cg-demo-api-key` with a demo key) and passes through the Redis cache.
+
+Endpoint shapes below follow CoinGecko's official API reference (checked through the CoinGecko MCP `search_docs` tool, December 2026). Minimum plan tiers are carried over from the original draft and still need confirmation against CoinGecko's pricing page.
 
 ### 3.1. CoinGecko RWA Endpoints (`/api/v3/rwas/*`)
 
 **`GET /api/v3/rwas/list`** (Redis TTL: 900s)
 
-- Purpose: Retrieve the full catalog of underlying RWA assets (including untokenized assets added since 18/11/2026) to build the search index and map `rwa_id` values (e.g. `nvidia`, `spdr-s-p-500-etf`).
-- Parameters: `asset_type` (`stock`, `etf`, `commodity`, `treasury`, `private_credit`).
+- Purpose: Retrieve the catalog of RWA assets to build the search index and map `rwa_id` values (e.g. `nvidia`, `spdr-s-p-500-etf`).
+- Parameters: `asset_type` (`stock`, `commodity`, `etf`).
+- Response: `{ id, asset_type, name, symbol }[]`.
+
+**`GET /api/v3/rwas/issuers/list`** (Redis TTL: 900s)
+
+- Purpose: List the issuers (xStocks, Ondo, ...) for the screener's issuer filter.
+- Response: `{ id, name }[]`. The `id` feeds the `issuer` param of `/rwas/markets` and `issuer_ids` of `/rwas/{id}/tickers`.
+
+**`GET /api/v3/rwas/issuers/{id}`** (Redis TTL: 300s)
+
+- Purpose: Issuer-level market cap, 24h volume and token list.
+- Response: `{ id, name, market_cap, market_cap_change_24h, volume_24h, updated_at, image?, tokens?: { id, name, symbol, platforms }[] }`.
 
 **`GET /api/v3/rwas/markets`** (Redis TTL: 60s)
 
 - Purpose: Provide data for the unified Multi-Issuer Screener table.
-- Required parameters:
-  - `vs_currency=usd`
-  - `per_page=250` (maximum allowed)
-  - `include_non_tokenized=false` (default: show only assets that already have tokens; switch to `true` when the user enables the potential-assets / Pipeline filter).
+- Parameters: `asset_type`, `ids`, `issuer`, `names`, `symbols`, `order` (`market_cap_desc`, `volume_desc`, ...), `page`, `per_page` (1–250, API default 100), `price_change_percentage`, `sparkline`, `precision`.
+- The BFF sends `per_page=250`.
+- Prices are in USD. The endpoint has no `vs_currency` and no `include_non_tokenized` parameter.
+- Market fields live under `tokenized_market_data` (`current_price`, `market_cap`, `total_volume`, `price_change_percentage_24h`, ...).
 
 **`GET /api/v3/rwas/{id}`** (Redis TTL: 60s)
 
-- Purpose: Retrieve detailed data for one underlying asset, including all issued multi-chain tokens.
-- Required parameters:
-  - `tokens=true` (returns the contract addresses per issuer, such as xStocks and Ondo)
-  - `tokenized_market_data=true`
-  - `perps_market_data=true` (RWA perpetual futures data, where available)
-- BFF filtering logic: Filter the `tokens` array by `network === "solana"` to display the variants tradable directly on Solana.
+- Purpose: Retrieve detailed data for one asset, including all issued multi-chain tokens.
+- Parameters sent by the BFF: `tokens=true`, `tokenized_market_data=true`, `perps_market_data=true` (`sparkline` is also available).
+- Each entry of `tokens[]` has `id`, `name`, `symbol`, `issuer_details { id, name }`, `perps_market_data` and a `platforms` object keyed by platform id.
+- BFF filtering logic: keep tokens whose `platforms` object has a `solana` entry; that entry holds the Solana mint. There is no `network` field on tokens.
 
 **`GET /api/v3/rwas/{id}/tickers`** (Redis TTL: 60s, requires Basic+ plan)
 
 - Purpose: Compare liquidity and slippage between Solana DEXs and centralized exchanges (CEX).
-- Parameters: `include_exchange_logo=true`, `depth=true` (returns `cost_to_move_up_usd` and `cost_to_move_down_usd` at a 2% band), `order=volume_desc`.
+- Parameters: `depth` (adds `cost_to_move_up_usd` and `cost_to_move_down_usd` at a 2% band), `order` (`volume_desc`, `volume_asc`, `last_traded_at_desc`, `last_traded_at_asc`), `exchange_ids`, `issuer_ids`, `dex_pair_format` (`contract_address`, `symbol`), `page`.
+- The BFF sends `depth=true` and `order=volume_desc`. There is no `include_exchange_logo` parameter: `market.logo` is always in the response.
 
-**`GET /api/v3/rwas/{id}/market_chart`** (Redis TTL: 60s for `days=1`, 900s for `days > 1`, requires Basic+ plan)
+**`GET /api/v3/rwas/{id}/market_chart`** (Redis TTL: 60s for `days=1`, 900s otherwise, requires Basic+ plan)
 
 - Purpose: Chart historical price compared with the US session price (stock data archived from 01/07/2025).
-- Parameters: `vs_currency=usd`, `days=1` (returns 5-minute resolution) or `days=7` / `30` (returns hourly resolution).
+- Parameters: `days` (any integer or `max`), `interval` (`5m`, `hourly`, `daily`; leave empty for automatic granularity), `precision`. There is no `vs_currency` parameter; values are in USD.
+- Response: `tokenized_prices`, `tokenized_market_caps` and `tokenized_total_volumes`, each a list of `[unix_ms, value]` points.
 
 ### 3.2. CoinGecko Onchain (GeckoTerminal) & Solana Wallets Endpoints
 
-| Endpoint                                                             | Minimum plan | Redis TTL | Technical Constraints & Error Handling                                                                                                                                                                               |
-| -------------------------------------------------------------------- | ------------ | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v3/onchain/simple/networks/solana/token_price/{addresses}` | Demo+        | 15s       | Pass up to 30 mint addresses separated by commas; include `include_total_reserve_in_usd=true` to aggregate total Solana DEX liquidity.                                                                               |
-| `GET /api/v3/onchain/networks/solana/tokens/{address}/info`          | Demo+        | 300s      | Check the `gt_score` reliability score, `mint_authority` and `freeze_authority` status, and the `is_honeypot` warning flag.                                                                                          |
-| `GET /api/v3/onchain/networks/solana/tokens/{address}/top_holders`   | Analyst+     | 600s      | On Solana, a maximum of 40 top holders is returned (versus 50 on EVM); display the `wallet_tag` label (e.g. `Liquidity Pool`, `Issuer Treasury`).                                                                    |
-| `GET /api/v3/onchain/wallets/{address}/balances`                     | Analyst+     | 30s       | **HARD RULE:** `networks=solana` is mandatory. Never mix EVM networks in the same call, because the API returns HTTP 400 Bad Request. If `balance` returns `null` (for new tokens), use `balance_raw / 10^decimals`. |
-| `GET /api/v3/onchain/wallets/{address}/pnl`                          | Analyst+     | 60s       | **HARD RULE:** `networks=solana` is mandatory. Returns `realized_pnl_usd`, `unrealized_pnl_usd` and the average cost basis per RWA token in the wallet.                                                              |
+| Endpoint                                                             | Minimum plan | Redis TTL | Technical Constraints & Error Handling                                                                                                                                                                                                                                         |
+| -------------------------------------------------------------------- | ------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/v3/onchain/simple/networks/solana/token_price/{addresses}` | Demo+        | 15s       | Comma-separated mint addresses. The BFF sends at most 30 per request and splits larger lists. Send `include_total_reserve_in_usd=true` to get total Solana DEX liquidity. Response maps are keyed by address under `data.attributes` (`token_prices`, `total_reserve_in_usd`). |
+| `GET /api/v3/onchain/networks/solana/tokens/{address}/info`          | Demo+        | 300s      | Check `gt_score` (with `gt_score_details`), `gt_verified`, `mint_authority`, `freeze_authority` and `is_honeypot` (boolean or string).                                                                                                                                         |
+| `GET /api/v3/onchain/networks/solana/tokens/{address}/top_holders`   | Analyst+     | 600s      | The API returns 10 holders unless `holders` is set (any integer or `max`). The BFF sends `holders=40`, the Solana maximum. Show each holder's `label` (e.g. `Liquidity Pool`, `Issuer Treasury`); `include_pnl_details=true` adds per-holder PnL.                              |
+| `GET /api/v3/onchain/wallets/{address}/balances`                     | Analyst+     | 30s       | **HARD RULE:** `networks=solana` is mandatory. Never mix EVM networks in the same call, because the API returns HTTP 400 Bad Request. The BFF sends `per_page=100`. If an item's `balance` is `null` (new tokens), use `balance_raw / 10^decimals`.                            |
+| `GET /api/v3/onchain/wallets/{address}/pnl`                          | Analyst+     | 60s       | **HARD RULE:** `networks=solana` is mandatory. Returns `total_realized_pnl_usd`, `total_unrealized_pnl_usd` and `token_stats[]`. There is no single cost-basis field: use `average_buy_price_usd` and `average_sell_price_usd` per token.                                      |
 
 **Mandatory Attribution Requirement:** Every UI component that displays onchain price data, pool charts or holder lists from the `/onchain/*` group must clearly show the GeckoTerminal logo and the text **"Powered by CoinGecko API"**.
+
+### 3.3. Points That Need Live Confirmation
+
+The reference does not settle these. Confirm them with a real API key before the demo:
+
+- The `platforms` entry value for Solana on `/rwas/{id}` tokens: a plain mint string or an object with `contract_address`. The client accepts both.
+- Whether wallet balance items really return `balance: null`.
+- Whether `holders=40` is accepted on Solana, and the address limit of the per-network `token_price` endpoint on our plan.
+- The minimum plan for each endpoint.
 
 ---
 
