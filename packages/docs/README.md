@@ -1,7 +1,7 @@
 # @reiy/docs
 
-Tài liệu kỹ thuật của Reiy Finance.
+Technical documentation for Reiy Finance.
 
-| File | Nội dung |
+| File | Content |
 |---|---|
-| [technical-specification.md](technical-specification.md) | Đặc tả kỹ thuật SolRWA Terminal, phiên bản v2026.12 |
+| [technical-specification.md](technical-specification.md) | SolRWA Terminal technical specification, version v2026.12 |

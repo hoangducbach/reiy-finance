@@ -2,5 +2,5 @@
   "name": "@reiy/docs",
   "version": "0.0.0",
   "private": true,
-  "description": "Tài liệu kỹ thuật và đặc tả của Reiy Finance (SolRWA Terminal)"
+  "description": "Technical documentation and specifications for Reiy Finance (SolRWA Terminal)"
 }

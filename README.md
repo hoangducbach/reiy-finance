@@ -1,18 +1,18 @@
 # Reiy Finance
 
-Nền tảng giao dịch và phân tích cổ phiếu token hóa đa nhà phát hành trên Solana.
-Package gốc: `reiy`. Repo này là monorepo (npm workspaces).
+A tokenized-equity trading and analytics platform for multi-issuer stocks on Solana.
+Root package: `reiy`. This repo is an npm workspaces monorepo.
 
-## Cấu trúc
+## Structure
 
 ```
 reiy-finance/
 ├── package.json            # root workspace: name "reiy"
 └── packages/
-    └── docs/               # @reiy/docs — đặc tả kỹ thuật (SolRWA Terminal v2026.12)
+    └── docs/               # @reiy/docs — technical specification (SolRWA Terminal v2026.12)
         └── technical-specification.md
 ```
 
-## Tài liệu
+## Documentation
 
-- [Đặc tả kỹ thuật](packages/docs/technical-specification.md)
+- [Technical specification](packages/docs/technical-specification.md)
