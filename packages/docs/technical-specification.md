@@ -316,14 +316,16 @@ export function enforceIssuerPairConstraints(params: SwapQuoteParams): SwapQuote
 
 **Step 1 — Get quote & unsigned transaction (`GET https://api.jup.ag/swap/v2/order`):**
 
-- Cost: 1 credit per request.
 - Main parameters:
   - `inputMint`: Mint address of the asset being sold (e.g. USDC).
   - `outputMint`: Mint address of the RWA asset being bought (e.g. NVDAx or NVDAon).
   - `amount`: Quantity in Raw Base Units (validated by `computeSafeSellRawAmount`).
   - `taker`: User wallet address (Privy Embedded Wallet or Phantom).
-  - `referralAccount` & `referralFee`: Platform fee-receiving wallet address (50 to 255 bps).
-- Automatic gasless mechanism: When the `taker` wallet holds less than 0.01 SOL (for example, a newly created Privy wallet funded only with USDC), Jupiter Swap V2 automatically pays the network fee (`signatureFeePayer` differs from `taker`) and deducts a small portion from the swapped asset. The BFF checks `signatureFeePayer !== taker` to display the "0 SOL Gasless" badge in the UI.
+  - `referralAccount` & `referralFee`: Platform fee wallet (50 to 255 bps). **Not sent in the MVP** (see the decision below).
+- Automatic gasless mechanism: Jupiter pays the network fee when the `taker` holds less than 0.01 SOL and the trade is worth about $10 or more (for example, a new Privy wallet funded only with USDC). Jupiter then takes its cost from the swapped asset, so the top-level `feeBps` exceeds `platformFee.feeBps`. The order response has an explicit `gasless` flag; the BFF also checks `signatureFeePayer !== taker` to show the "0 SOL Gasless" badge. A JupiterZ market maker may pay the fee too, even for takers that hold SOL.
+- **Decision (MVP): referral fees are off.** Automatic gasless does not apply when `referralAccount`/`referralFee` are sent, so a referral would block USDC-only wallets. Leave `JUPITER_REFERRAL_ACCOUNT` empty. Revisit after the hackathon: drop the referral only for low-SOL takers, or sponsor fees with an integrator `payer`.
+- When Jupiter cannot build a transaction it returns `transaction: ""` with an `errorCode` (for example 2 = not enough SOL for gas, 3 = below the gasless minimum). The BFF returns a clear error and the client must not ask the user to sign. Trades under about $10 from USDC-only wallets hit this case, so the UI must enforce a minimum amount.
+- The `x-api-key` header is optional: keyless requests work at a lower rate limit.
 
 **Step 2 — Client-side signing & execution (`POST https://api.jup.ag/swap/v2/execute`):**
 
@@ -423,8 +425,9 @@ COINGECKO_PRO_API_KEY="CG-XXXXXXXXXXXXXXXXXXXX"
 COINGECKO_BASE_URL="https://pro-api.coingecko.com/api/v3"
 
 # Jupiter Swap V2 & Referral
-JUPITER_API_KEY="YOUR_JUPITER_API_KEY"
-JUPITER_REFERRAL_ACCOUNT="YOUR_SOLANA_REFERRAL_PUBKEY"
+JUPITER_API_KEY="" # optional
+JUPITER_BASE_URL="https://api.jup.ag/swap/v2"
+JUPITER_REFERRAL_ACCOUNT="" # leave empty in the MVP
 JUPITER_REFERRAL_FEE_BPS="50"
 
 # Embedded Wallet (Privy)
