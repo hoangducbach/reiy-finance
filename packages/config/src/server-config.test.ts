@@ -5,9 +5,12 @@ import {
   COINGECKO_DEMO_BASE_URL,
   COINGECKO_PRO_BASE_URL,
   ConfigError,
+  DEMO_ASSET_DEFAULT_PRICE_USD,
+  DEMO_ASSET_DEFAULT_REFERENCE_USD,
   FINNHUB_DEFAULT_BASE_URL,
   JUPITER_DEFAULT_BASE_URL,
   MARKETSTACK_DEFAULT_BASE_URL,
+  SOLANA_DEVNET_DEFAULT_RPC_URL,
   loadServerConfig,
 } from './server-config.js';
 
@@ -241,6 +244,72 @@ describe('loadServerConfig', () => {
     it.each(['https://rpc.example.com', 'nope'])('rejects SOLANA_WS_URL=%s', (value) => {
       const error = loadError(validEnv({ SOLANA_WS_URL: value }));
       expect(error.issues.map((issue) => issue.variable)).toEqual(['SOLANA_WS_URL']);
+    });
+  });
+
+  describe('devnet demo', () => {
+    const DEMO_MINT = 'DemoMint1111111111111111111111111111111111';
+
+    it('is off without DEMO_ASSET_MINT, even when the other demo variables are set', () => {
+      const config = loadServerConfig(
+        validEnv({
+          SOLANA_DEVNET_RPC_URL: 'not-a-url',
+          DEMO_ASSET_PRICE_USD: 'abc',
+          DEMO_ASSET_MINT: ' ',
+        }),
+      );
+      expect(config.demo).toBeUndefined();
+      expect('demo' in config).toBe(false);
+    });
+
+    it('applies the defaults when only DEMO_ASSET_MINT is set', () => {
+      const config = loadServerConfig(validEnv({ DEMO_ASSET_MINT: DEMO_MINT }));
+      expect(config.demo).toEqual({
+        assetMint: DEMO_MINT,
+        devnetRpcUrl: SOLANA_DEVNET_DEFAULT_RPC_URL,
+        priceUsd: DEMO_ASSET_DEFAULT_PRICE_USD,
+        referenceUsd: DEMO_ASSET_DEFAULT_REFERENCE_USD,
+      });
+      expect(SOLANA_DEVNET_DEFAULT_RPC_URL).toBe('https://api.devnet.solana.com');
+      expect(Object.isFrozen(config.demo)).toBe(true);
+    });
+
+    it('reads every demo variable', () => {
+      const config = loadServerConfig(
+        validEnv({
+          DEMO_ASSET_MINT: DEMO_MINT,
+          SOLANA_DEVNET_RPC_URL: 'https://devnet.example.com',
+          SOLANA_DEVNET_WS_URL: 'wss://devnet.example.com/ws',
+          DEMO_ASSET_PRICE_USD: '49.5',
+          DEMO_ASSET_REFERENCE_USD: '50',
+        }),
+      );
+      expect(config.demo).toEqual({
+        assetMint: DEMO_MINT,
+        devnetRpcUrl: 'https://devnet.example.com',
+        devnetWsUrl: 'wss://devnet.example.com/ws',
+        priceUsd: 49.5,
+        referenceUsd: 50,
+      });
+    });
+
+    it('lists every invalid demo variable by name', () => {
+      const error = loadError(
+        validEnv({
+          DEMO_ASSET_MINT: 'not-base58-0OIl',
+          SOLANA_DEVNET_RPC_URL: 'ftp://devnet.example.com',
+          SOLANA_DEVNET_WS_URL: 'https://devnet.example.com',
+          DEMO_ASSET_PRICE_USD: '-1',
+          DEMO_ASSET_REFERENCE_USD: '0',
+        }),
+      );
+      expect(error.issues.map((issue) => issue.variable)).toEqual([
+        'DEMO_ASSET_MINT',
+        'SOLANA_DEVNET_RPC_URL',
+        'SOLANA_DEVNET_WS_URL',
+        'DEMO_ASSET_PRICE_USD',
+        'DEMO_ASSET_REFERENCE_USD',
+      ]);
     });
   });
 

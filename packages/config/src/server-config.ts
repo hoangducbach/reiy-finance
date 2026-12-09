@@ -45,6 +45,21 @@ export interface ServerConfig {
     readonly finnhubBaseUrl: string;
     readonly commercialApiKey?: string;
   };
+  /**
+   * Hackathon devnet demo (DEMO_ASSET_MINT). Undefined unless DEMO_ASSET_MINT is set. Adds one
+   * clearly labelled devnet asset to the Command Feed so the team can pause its own mint live.
+   */
+  readonly demo?: {
+    /** Token-2022 mint on devnet, controlled by the team (scripts/demo-mint.ts). */
+    readonly assetMint: string;
+    readonly devnetRpcUrl: string;
+    /** Devnet RPC WebSocket. Unset: web3.js derives it from `devnetRpcUrl`. */
+    readonly devnetWsUrl?: string;
+    /** Fixed price of the demo token, in USD. */
+    readonly priceUsd: number;
+    /** Fixed "NYSE close" of the demo asset, in USD. */
+    readonly referenceUsd: number;
+  };
 }
 
 export type ServerEnv = Record<string, string | undefined>;
@@ -55,6 +70,9 @@ export const COINGECKO_DEFAULT_WS_URL = 'wss://stream.coingecko.com/v1';
 export const JUPITER_DEFAULT_BASE_URL = 'https://api.jup.ag/swap/v2';
 export const FINNHUB_DEFAULT_BASE_URL = 'https://finnhub.io/api/v1';
 export const MARKETSTACK_DEFAULT_BASE_URL = 'https://api.marketstack.com/v2';
+export const SOLANA_DEVNET_DEFAULT_RPC_URL = 'https://api.devnet.solana.com';
+export const DEMO_ASSET_DEFAULT_PRICE_USD = 99;
+export const DEMO_ASSET_DEFAULT_REFERENCE_USD = 100;
 export const JUPITER_REFERRAL_FEE_BPS_MIN = 50;
 export const JUPITER_REFERRAL_FEE_BPS_MAX = 255;
 
@@ -81,6 +99,11 @@ const referralFeeBps = z
   .regex(/^\d+$/)
   .transform(Number)
   .pipe(z.number().int().min(JUPITER_REFERRAL_FEE_BPS_MIN).max(JUPITER_REFERRAL_FEE_BPS_MAX));
+const positiveUsd = z
+  .string()
+  .regex(/^\d+(\.\d+)?$/)
+  .transform(Number)
+  .pipe(z.number().positive().finite());
 
 function stripTrailingSlash(url: string): string {
   return url.replace(/\/+$/, '');
@@ -237,6 +260,47 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
     ? readRequired('COMMERCIAL_TRADFI_API_KEY')
     : read('COMMERCIAL_TRADFI_API_KEY');
 
+  // Hackathon devnet demo: on only when DEMO_ASSET_MINT is set; the rest is read only then.
+  const demoMintRaw = read('DEMO_ASSET_MINT');
+  let demo: ServerConfig['demo'];
+  if (demoMintRaw !== undefined) {
+    const assetMint = parse(
+      'DEMO_ASSET_MINT',
+      base58PublicKey,
+      demoMintRaw,
+      'must be a base58 Solana public key',
+    );
+    const devnetRpcUrlRaw = read('SOLANA_DEVNET_RPC_URL');
+    const devnetRpcUrl = devnetRpcUrlRaw
+      ? parse('SOLANA_DEVNET_RPC_URL', httpUrl, devnetRpcUrlRaw, 'must be an http(s) URL')
+      : SOLANA_DEVNET_DEFAULT_RPC_URL;
+    const devnetWsUrlRaw = read('SOLANA_DEVNET_WS_URL');
+    const devnetWsUrl =
+      devnetWsUrlRaw && parse('SOLANA_DEVNET_WS_URL', wsUrl, devnetWsUrlRaw, 'must be a ws(s) URL');
+    const priceRaw = read('DEMO_ASSET_PRICE_USD');
+    const priceUsd = priceRaw
+      ? parse('DEMO_ASSET_PRICE_USD', positiveUsd, priceRaw, 'must be a positive decimal number')
+      : DEMO_ASSET_DEFAULT_PRICE_USD;
+    const referenceRaw = read('DEMO_ASSET_REFERENCE_USD');
+    const referenceUsd = referenceRaw
+      ? parse(
+          'DEMO_ASSET_REFERENCE_USD',
+          positiveUsd,
+          referenceRaw,
+          'must be a positive decimal number',
+        )
+      : DEMO_ASSET_DEFAULT_REFERENCE_USD;
+    if (assetMint && devnetRpcUrl && priceUsd !== undefined && referenceUsd !== undefined) {
+      demo = {
+        assetMint,
+        devnetRpcUrl,
+        ...(devnetWsUrl !== undefined && { devnetWsUrl }),
+        priceUsd,
+        referenceUsd,
+      };
+    }
+  }
+
   if (
     issues.length > 0 ||
     !rpcUrl ||
@@ -281,6 +345,7 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
       finnhubBaseUrl: stripTrailingSlash(finnhubBaseUrl),
       ...(commercialApiKey !== undefined && { commercialApiKey }),
     },
+    ...(demo !== undefined && { demo }),
   };
   return deepFreeze(config);
 }
