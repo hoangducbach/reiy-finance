@@ -134,3 +134,86 @@ Actions announce `X-Action-Version: 2.2.1` (spec) and `X-Blockchain-Ids` for Sol
 Actions routes get the Actions error shape and CORS headers. `OPTIONS` preflights pass through so
 Blink clients see a readable 451 on the real request instead of an opaque CORS failure. A missing
 header is not blocked.
+
+## Streaming (SSE)
+
+Live prices and mint safety are pushed to clients over Server-Sent Events. Clients open an
+`EventSource` and never poll. The BFF holds the upstream connections, one per server process,
+shared by every client and reference-counted per mint.
+
+| Route                                | Events                        | Upstream                                          |
+| ------------------------------------ | ----------------------------- | ------------------------------------------------- |
+| `GET /api/stream/prices?mints=a,b`   | `snapshot`, `price`, `status` | CoinGecko WebSocket `OnchainSimpleTokenPrice`     |
+| `GET /api/stream/safety?mint={MINT}` | `safety`                      | Solana `accountSubscribe` on the mint (confirmed) |
+
+- `mints`: 1 to 50 comma-separated base58 addresses, trimmed and deduplicated. `mint`: one base58
+  address.
+- Invalid params return the normal JSON error (`400 BAD_REQUEST`) before any stream starts. On
+  the safety route the first read of the mint happens before the stream too, so an unknown mint is
+  `404 NOT_FOUND` and an RPC failure is `502 UPSTREAM_ERROR`, as on `/api/rwa/tokens/{mint}/safety`.
+- Headers: `Content-Type: text/event-stream; charset=utf-8`, `Cache-Control: no-cache,
+no-transform`, `Connection: keep-alive`, `X-Accel-Buffering: no`.
+- The stream opens with `retry: 3000` and sends a `: heartbeat` comment every 15 s. Each event is
+  `event: <name>` plus one `data: <JSON>` line.
+- Closing the `EventSource` (or any disconnect) releases the client's upstream subscriptions.
+
+### `GET /api/stream/prices`
+
+`snapshot` comes first, once:
+
+```json
+{
+  "attribution": "Powered by CoinGecko API",
+  "status": { "source": "websocket", "connected": true },
+  "prices": [{ "mint": "<mint>", "priceUsd": 187.25, "change24hPct": -1.5, "ts": 1765267200000 }]
+}
+```
+
+`prices` holds the last known price of each requested mint (it can be empty). Mints without one
+get a `price` event as soon as the server has it.
+
+`price`, only when a value changed:
+
+```json
+{
+  "mint": "<mint>",
+  "priceUsd": 187.25,
+  "change24hPct": -1.5,
+  "marketCapUsd": 1200000,
+  "volume24hUsd": 54000,
+  "ts": 1765267200000
+}
+```
+
+`change24hPct`, `marketCapUsd` and `volume24hUsd` are optional: the REST fallback and seed only
+carry `priceUsd`. `ts` is milliseconds since the epoch.
+
+`status`, when the source or its health changes: `{ "source": "websocket" | "fallback",
+"connected": boolean }`.
+
+- `websocket`: the CoinGecko stream (paid plans, `COINGECKO_PRO_API_KEY`). Reconnects with capped
+  exponential backoff and jitter and re-sends the token list.
+- `fallback`: used with a demo key, when the stream is down for more than 5 s, or when CoinGecko
+  rejects it (auth or plan). One shared server-side refresher reads
+  `/onchain/simple/networks/solana/token_price` every 15 s for the union of subscribed mints and
+  pushes changes only. A rejected stream is retried after 10 minutes; once it is back, the
+  refresher stops.
+
+### `GET /api/stream/safety`
+
+`safety` carries a `TokenSafetyReport` (same shape as `/api/rwa/tokens/{mint}/safety`). The first
+event is the current report. Later events come when the mint account changes and when the clock
+crosses a Scaled UI multiplier boundary (window opens at `effectiveTs - 900`, the multiplier
+switches at `effectiveTs`, the window closes one second after `effectiveTs + 900`), so `canTrade`
+flips are pushed on time. A report is only pushed when it differs from the previous one.
+
+### Deployment
+
+- Long-lived SSE needs a long-running Node server: the Docker image (`next start`). Upstream
+  connections live in that process.
+- On Vercel serverless, the function duration caps each stream. `EventSource` reconnects on its
+  own (after the `retry` delay) and gets a fresh `snapshot`, so clients see a short gap, not an
+  error. Each instance opens its own upstream connection.
+- Proxies must not buffer `text/event-stream` (`X-Accel-Buffering: no` covers nginx).
+- `COINGECKO_WS_URL` (default `wss://stream.coingecko.com/v1`) and `SOLANA_WS_URL` (default:
+  derived from `SOLANA_RPC_URL` by web3.js) override the upstream WebSocket endpoints.
