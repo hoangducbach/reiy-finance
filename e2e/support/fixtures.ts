@@ -21,3 +21,8 @@ export const TRADER_XSTOCK_RAW = solana.tokenAccounts.find((a) => a.mint === XST
 
 export const RWA = catalog.rwa;
 export const ATTRIBUTION = 'Powered by CoinGecko API';
+
+/** The Command Feed ETF and its two Solana tokens (see catalog.commandFeed). */
+export const COMMAND_FEED = catalog.commandFeed;
+export const FEED_XSTOCK = catalog.commandFeed.tokens.xstock;
+export const FEED_ONDO = catalog.commandFeed.tokens.ondo;

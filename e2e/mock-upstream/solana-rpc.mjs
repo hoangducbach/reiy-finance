@@ -10,7 +10,7 @@
  * `getTokenAccountBalance` are served too, from the same fixtures. Anything else is a JSON-RPC
  * "method not found" error.
  */
-import { solana } from './fixtures.mjs';
+import { COMMAND_FEED_TOKENS, solana } from './fixtures.mjs';
 import { HttpError, tryParseJson } from './http.mjs';
 
 const SLOT = 312_345_678;
@@ -24,6 +24,11 @@ for (const mint of Object.values(solana.mints)) {
 }
 for (const tokenAccount of solana.tokenAccounts) {
   accounts.set(tokenAccount.address, tokenAccount);
+}
+// A mint account does not contain its own address, so the Command Feed ETF tokens can serve the
+// generated xStock mint bytes (Token-2022, 8 decimals, multiplier 1, not paused).
+for (const token of COMMAND_FEED_TOKENS) {
+  accounts.set(token.mint, { ...solana.mints.xstock, address: token.mint });
 }
 
 function base64Account(account) {

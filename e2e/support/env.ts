@@ -9,5 +9,6 @@ export const MOCK_URL = (process.env.MOCK_URL ?? 'http://localhost:4010').replac
 export const DUMMY_SECRETS = {
   coingecko: process.env.E2E_COINGECKO_KEY ?? 'e2e-dummy-cg-key',
   finnhub: process.env.E2E_FINNHUB_KEY ?? 'e2e-dummy-finnhub-key',
+  marketstack: process.env.E2E_MARKETSTACK_KEY ?? 'e2e-dummy-marketstack-key',
   jupiter: process.env.E2E_JUPITER_KEY ?? 'e2e-dummy-jupiter-key',
 } as const;

@@ -3,6 +3,7 @@
  * Shapes follow packages/coingecko/src/types.ts.
  */
 import {
+  COMMAND_FEED_TOKENS,
   FIXED_NOW_ISO,
   PAUSED_MINT,
   USDC_MINT,
@@ -13,6 +14,7 @@ import {
 import { HttpError, isBase58Address } from './http.mjs';
 
 const RWA = catalog.rwa;
+const FEED = catalog.commandFeed;
 const IMAGE_BASE = 'https://mock-upstream.invalid/images';
 
 const rwaAssets = [
@@ -64,6 +66,34 @@ const rwaAssets = [
         symbol: 'PAUSX',
         issuer_details: { id: 'xstocks', name: 'xStocks' },
         platforms: { solana: { contract_address: PAUSED_MINT, decimal_place: 8 } },
+      },
+    ],
+  },
+  {
+    // The Command Feed fixture: an ETF, so the `asset_type=stock` screener tests do not see it.
+    id: FEED.rwa,
+    asset_type: 'etf',
+    name: FEED.name,
+    symbol: FEED.ticker,
+    web_slug: FEED.rwa,
+    issuers: ['xstocks', 'ondo'],
+    price: Number(FEED.tokens.xstock.price),
+    marketCap: 2_345_678_901,
+    volume: 98_765_432,
+    tokens: [
+      {
+        id: 'sp500-xstock',
+        name: 'S&P 500 xStock',
+        symbol: FEED.tokens.xstock.symbol,
+        issuer_details: { id: 'xstocks', name: 'xStocks' },
+        platforms: { solana: FEED.tokens.xstock.mint },
+      },
+      {
+        id: 'sp500-ondo-tokenized-etf',
+        name: 'S&P 500 (Ondo Tokenized)',
+        symbol: FEED.tokens.ondo.symbol,
+        issuer_details: { id: 'ondo', name: 'Ondo Global Markets' },
+        platforms: { solana: { contract_address: FEED.tokens.ondo.mint, decimal_place: 8 } },
       },
     ],
   },
@@ -178,7 +208,36 @@ const onchainTokens = {
     price: catalog.prices.paused,
   },
   [USDC_MINT]: { name: 'USD Coin', symbol: 'USDC', decimals: 6, price: catalog.prices.usdc },
+  ...Object.fromEntries(
+    COMMAND_FEED_TOKENS.map((token) => [
+      token.mint,
+      {
+        name: token.symbol,
+        symbol: token.symbol,
+        decimals: 8,
+        price: token.price,
+        reserveUsd: token.reserveUsd,
+      },
+    ]),
+  ),
 };
+
+/** Prices the tests changed through `POST /__prices`, by mint. */
+const priceOverrides = new Map();
+
+/**
+ * Sets the onchain USD price of a known token (decimal string), or restores the fixture price
+ * with `null`. Lets the Command Feed tests move a market.
+ */
+export function setOnchainPrice(mint, price) {
+  if (!onchainTokens[mint]) throw new HttpError(404, { error: `unknown token ${mint}` });
+  if (price === null) priceOverrides.delete(mint);
+  else priceOverrides.set(mint, String(price));
+}
+
+function onchainPrice(address) {
+  return priceOverrides.get(address) ?? onchainTokens[address]?.price ?? null;
+}
 
 function tokenInfo(address) {
   const token = onchainTokens[address];
@@ -454,8 +513,9 @@ export function handleCoinGecko({ method, path, searchParams, headers }) {
       const tokenPrices = {};
       const reserves = {};
       for (const address of addresses) {
-        tokenPrices[address] = onchainTokens[address]?.price ?? null;
-        reserves[address] = onchainTokens[address] ? '5000000.0' : null;
+        tokenPrices[address] = onchainPrice(address);
+        const token = onchainTokens[address];
+        reserves[address] = token ? (token.reserveUsd ?? '5000000.0') : null;
       }
       const body = {
         data: {

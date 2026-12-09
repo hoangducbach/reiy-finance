@@ -39,6 +39,9 @@
       },
       "AAPL": { "c": 238.1, "d": 0.6, "dp": 0.25, "h": 239.0, "l": 236.8, "o": 237.4, "pc": 237.5 }
     },
+    "$closesComment": "Marketstack end-of-day closes: the reference feed the BFF uses in e2e. quotes stay for the Finnhub mock.",
+    "closes": { "NVDA": 181.25, "TSLA": 402.5, "AAPL": 238.1, "SPY": 600 },
+    "closeDate": "2026-12-08",
     "unknown": "ZZZZ",
     "rateLimited": "ZZRL",
     "upstreamError": "ZZERR"
@@ -46,5 +49,25 @@
   "jupiter": {
     "usdcGaslessMinimumRaw": "10000000",
     "failingRequestIdPrefix": "fail-"
+  },
+  "commandFeed": {
+    "$comment": "An ETF whose xStock trades 1% below its NYSE close (Marketstack mock), so the Command Feed shows one buy_below_reference command. Both mints reuse the xStock mint account bytes (8 decimals, multiplier 1).",
+    "rwa": "sp500-tokenized-etf",
+    "name": "S&P 500 ETF",
+    "ticker": "SPY",
+    "tokens": {
+      "xstock": {
+        "mint": "GCkWCknJ46pyPNHC9DPjTxedvjLHYJUVioxe7X5o6xa4",
+        "symbol": "SPYX",
+        "price": "594",
+        "reserveUsd": "5000000"
+      },
+      "ondo": {
+        "mint": "GGfoM4FJeQ8CXTXhaWiekqRQAtYVDNAKHDdJAu8PrHtm",
+        "symbol": "SPYON",
+        "price": "595.5",
+        "reserveUsd": "3000000"
+      }
+    }
   }
 }

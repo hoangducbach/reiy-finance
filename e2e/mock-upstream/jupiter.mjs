@@ -2,7 +2,14 @@
  * Jupiter Swap API V2 mock, mounted under /jupiter/swap/v2.
  * Shapes follow packages/jupiter/src/types.ts and the parsing in packages/jupiter/src/client.ts.
  */
-import { USDC_MINT, XSTOCK_MINT, PAUSED_MINT, catalog, solana } from './fixtures.mjs';
+import {
+  COMMAND_FEED_TOKENS,
+  USDC_MINT,
+  XSTOCK_MINT,
+  PAUSED_MINT,
+  catalog,
+  solana,
+} from './fixtures.mjs';
 import { HttpError, isBase58Address, tryParseJson } from './http.mjs';
 
 const GASLESS_MINIMUM_RAW = BigInt(catalog.jupiter.usdcGaslessMinimumRaw);
@@ -31,6 +38,12 @@ const tokens = {
   [USDC_MINT]: { decimals: 6, priceUsd: 1 },
   [XSTOCK_MINT]: { decimals: 8, priceUsd: Number(catalog.prices.xstock) },
   [PAUSED_MINT]: { decimals: 8, priceUsd: Number(catalog.prices.paused) },
+  ...Object.fromEntries(
+    COMMAND_FEED_TOKENS.map((token) => [
+      token.mint,
+      { decimals: 8, priceUsd: Number(token.price) },
+    ]),
+  ),
 };
 const DEFAULT_TOKEN = { decimals: 6, priceUsd: 1 };
 

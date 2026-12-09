@@ -56,20 +56,28 @@ describe('API keys', () => {
       requests.filter((r) => r.upstream === name);
     expect(byUpstream('coingecko').length).toBeGreaterThan(0);
     expect(byUpstream('jupiter').length).toBeGreaterThan(0);
-    expect(byUpstream('finnhub').length).toBeGreaterThan(0);
+    expect(byUpstream('marketstack').length).toBeGreaterThan(0);
     expect(byUpstream('solana').length).toBeGreaterThan(0);
+    // The BFF reads reference closes from Marketstack, never from Finnhub, in this stack.
+    expect(byUpstream('finnhub')).toEqual([]);
 
     const owner = {
       coingecko: DUMMY_SECRETS.coingecko,
       jupiter: DUMMY_SECRETS.jupiter,
-      finnhub: DUMMY_SECRETS.finnhub,
+      marketstack: DUMMY_SECRETS.marketstack,
     } as const;
 
     for (const request of requests) {
       expect(request.upstream, `unexpected request to ${request.url}`).not.toBe('unknown');
       for (const secret of Object.values(DUMMY_SECRETS)) {
-        expect(request.url, `key in URL of ${request.upstream}`).not.toContain(secret);
         const isOwn = owner[request.upstream as keyof typeof owner] === secret;
+        // Marketstack only accepts its key as the access_key query parameter, so that one key
+        // is in its own URLs, and only there; the adapter never logs URLs.
+        const allowedInUrl = isOwn && request.upstream === 'marketstack';
+        const urlWithoutAllowedKey = allowedInUrl
+          ? request.url.replace(`access_key=${secret}`, 'access_key=')
+          : request.url;
+        expect(urlWithoutAllowedKey, `key in URL of ${request.upstream}`).not.toContain(secret);
         if (!isOwn) {
           expect(
             JSON.stringify(request.headers),
@@ -81,8 +89,8 @@ describe('API keys', () => {
     for (const request of byUpstream('coingecko')) {
       expect(request.headers['x-cg-pro-api-key']).toBe(DUMMY_SECRETS.coingecko);
     }
-    for (const request of byUpstream('finnhub')) {
-      expect(request.headers['x-finnhub-token']).toBe(DUMMY_SECRETS.finnhub);
+    for (const request of byUpstream('marketstack')) {
+      expect(request.query.access_key).toBe(DUMMY_SECRETS.marketstack);
     }
   });
 

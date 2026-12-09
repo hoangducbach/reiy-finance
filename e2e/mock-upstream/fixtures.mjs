@@ -15,6 +15,9 @@ export const USDC_MINT = solana.mints.usdc.address;
 export const XSTOCK_MINT = solana.mints.xstock.address;
 export const PAUSED_MINT = solana.mints.paused.address;
 
+/** Command Feed ETF tokens (catalog.commandFeed); their mint accounts reuse the xStock bytes. */
+export const COMMAND_FEED_TOKENS = Object.values(catalog.commandFeed.tokens);
+
 /** Fixed clock for timestamps in mock bodies, so responses are deterministic. */
 export const FIXED_NOW_ISO = '2026-12-09T15:30:00.000Z';
 export const FIXED_NOW_SEC = Math.floor(Date.parse(FIXED_NOW_ISO) / 1000);

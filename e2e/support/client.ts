@@ -66,7 +66,7 @@ export function expectApiError(response: BffResponse, status: number, code: stri
 
 export interface RecordedRequest {
   seq: number;
-  upstream: 'coingecko' | 'jupiter' | 'finnhub' | 'solana' | 'unknown';
+  upstream: 'coingecko' | 'jupiter' | 'marketstack' | 'finnhub' | 'solana' | 'unknown';
   method: string;
   path: string;
   url: string;
@@ -108,6 +108,15 @@ export const mock = {
 
   async reset(): Promise<void> {
     await fetch(`${MOCK_URL}/__reset`, { method: 'POST' });
+  },
+
+  /** Sets the onchain USD price CoinGecko reports for a mint; `null` restores the fixture. */
+  async setPrice(mint: string, priceUsd: string | null): Promise<void> {
+    const response = await fetch(`${MOCK_URL}/__prices`, {
+      method: 'POST',
+      body: JSON.stringify({ mint, priceUsd }),
+    });
+    expect(response.status, await response.text()).toBe(200);
   },
 };
 

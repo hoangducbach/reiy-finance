@@ -12,10 +12,12 @@ name: reiy-e2e
 x-dummy-keys:
   coingecko: &coingecko-key e2e-dummy-cg-key
   finnhub: &finnhub-key e2e-dummy-finnhub-key
+  marketstack: &marketstack-key e2e-dummy-marketstack-key
   jupiter: &jupiter-key e2e-dummy-jupiter-key
 
 services:
-  # CoinGecko, Jupiter, Finnhub and Solana RPC mocks plus a request log (plain Node, no deps).
+  # CoinGecko, Jupiter, Marketstack, Finnhub and Solana RPC mocks plus a request log and a
+  # control API (plain Node, no deps).
   mock-upstream:
     image: node:22-alpine
     user: node
@@ -43,14 +45,23 @@ services:
     environment:
       COINGECKO_PRO_API_KEY: *coingecko-key
       COINGECKO_BASE_URL: http://mock-upstream:4010/coingecko/api/v3
+      # The pro key makes the price hub try the CoinGecko WebSocket. Nothing listens on this local
+      # port, so the connection is refused at once and the hub falls back to its REST refresh
+      # (after the 5 s grace) instead of reaching the real wss host.
+      COINGECKO_WS_URL: ws://127.0.0.1:9/v1
       JUPITER_API_KEY: *jupiter-key
       JUPITER_BASE_URL: http://mock-upstream:4010/jupiter/swap/v2
       # Decision A (spec §4.2): no referral, so automatic gasless stays on.
       JUPITER_REFERRAL_ACCOUNT: ''
       SOLANA_RPC_URL: http://mock-upstream:4010/solana
+      # The mock has no RPC WebSocket: live safety subscriptions never connect, and every safety
+      # report comes from the getAccountInfo read each subscription starts with.
+      SOLANA_WS_URL: ws://127.0.0.1:9
       NEXT_PUBLIC_SOLANA_CLUSTER: mainnet-beta
-      FINNHUB_API_KEY: *finnhub-key
-      FINNHUB_BASE_URL: http://mock-upstream:4010/finnhub/api/v1
+      # Reference closes come from the Marketstack mock (end-of-day closes, which the Command Feed
+      # requires). The Finnhub mock stays for its own sanity tests; the BFF does not use it here.
+      MARKETSTACK_API_KEY: *marketstack-key
+      MARKETSTACK_BASE_URL: http://mock-upstream:4010/marketstack/v2
       USE_COMMERCIAL_TRADFI_FEED: 'false'
       # No UPSTASH_* variables: the BFF uses its in-memory cache.
       HOSTNAME: 0.0.0.0
@@ -82,6 +93,7 @@ services:
       MOCK_URL: http://mock-upstream:4010
       E2E_COINGECKO_KEY: *coingecko-key
       E2E_FINNHUB_KEY: *finnhub-key
+      E2E_MARKETSTACK_KEY: *marketstack-key
       E2E_JUPITER_KEY: *jupiter-key
       CI: 'true'
     volumes:

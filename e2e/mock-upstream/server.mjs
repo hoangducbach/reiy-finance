@@ -1,5 +1,6 @@
 /**
- * Mock upstream server for the e2e suite: CoinGecko, Jupiter, Finnhub and Solana RPC behind one
+ * Mock upstream server for the e2e suite: CoinGecko, Jupiter, Marketstack, Finnhub and Solana RPC
+ * behind one
  * port, plus a control API the tests use to inspect what the BFF sent.
  *
  *   node e2e/mock-upstream/server.mjs            # listens on MOCK_PORT (default 4010)
@@ -7,20 +8,23 @@
  * Routes:
  *   /coingecko/api/v3/...   CoinGecko Pro API (x-cg-pro-api-key required)
  *   /jupiter/swap/v2/...    Jupiter Swap API V2 (/order, /execute)
+ *   /marketstack/v2/eod/latest  Marketstack end-of-day closes (access_key required)
  *   /finnhub/api/v1/quote   Finnhub quote (X-Finnhub-Token required)
  *   POST /solana            Solana JSON-RPC
  *   GET  /__requests        recorded upstream requests (?since=<seq>&upstream=<name>)
  *   POST /__reset           clears the recorded requests
+ *   POST /__prices          sets an onchain token price: { mint, priceUsd } (null restores it)
  *   GET  /__health          liveness
  *
  * Plain Node, no dependencies, so it runs from a stock node image.
  */
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
-import { handleCoinGecko } from './coingecko.mjs';
+import { handleCoinGecko, setOnchainPrice } from './coingecko.mjs';
 import { handleFinnhub } from './finnhub.mjs';
 import { HttpError, queryToObject, readBody, sendJson, tryParseJson } from './http.mjs';
 import { handleJupiter } from './jupiter.mjs';
+import { handleMarketstack } from './marketstack.mjs';
 import { handleSolanaRpc, rpcMethodsOf } from './solana-rpc.mjs';
 
 /**
@@ -41,6 +45,7 @@ const RECORDED_HEADERS = [
 const UPSTREAMS = [
   { name: 'coingecko', prefix: '/coingecko/api/v3', handle: handleCoinGecko },
   { name: 'jupiter', prefix: '/jupiter/swap/v2', handle: handleJupiter },
+  { name: 'marketstack', prefix: '/marketstack/v2', handle: handleMarketstack },
   { name: 'finnhub', prefix: '/finnhub/api/v1', handle: handleFinnhub },
   { name: 'solana', prefix: '/solana', handle: handleSolanaRpc },
 ];
@@ -63,6 +68,20 @@ export function createMockServer() {
     if (pathname === '/__reset' && req.method === 'POST') {
       requests = [];
       return sendJson(res, 200, { status: 'reset', seq });
+    }
+    if (pathname === '/__prices' && req.method === 'POST') {
+      const body = tryParseJson(await readBody(req));
+      const price = body?.priceUsd;
+      if (typeof body?.mint !== 'string' || (price !== null && typeof price !== 'string')) {
+        return sendJson(res, 400, { error: 'expected { mint, priceUsd: string | null }' });
+      }
+      try {
+        setOnchainPrice(body.mint, price);
+      } catch (error) {
+        if (error instanceof HttpError) return sendJson(res, error.status, error.body);
+        throw error;
+      }
+      return sendJson(res, 200, { mint: body.mint, priceUsd: price });
     }
     if (pathname === '/__requests' && req.method === 'GET') {
       const since = Number(url.searchParams.get('since') ?? '0');
