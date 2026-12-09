@@ -34,7 +34,7 @@ README), Solana integration, design and a clear 3-minute demo.
 | 11 Dec | Devnet support for the safety stream (demo mint)                                                                                                         | Command Feed screen; asset sheet (tokens compared, safety panel in plain language)        | Feed renders live data locally                                     |
 | 12 Dec | Fixes from integration                                                                                                                                   | Trade flow: prepare → confirm → sign (Privy) → execute → toast; portfolio summary         | A real $10 mainnet buy from the UI                                 |
 | 13 Dec | Create the devnet demo mint (Pausable, Scaled UI) and a pause/unpause script                                                                             | Blink share button; landing (CSS chrome headline, no 3D); empty, loading and error states | Live pause demo works end to end                                   |
-| 14 Dec | Deploy (Docker host), production env, smoke test                                                                                                         | Accessibility and responsive pass (375–1440 px); README for judges                        | Public URL works; README run path tested                           |
+| 14 Dec | Deploy to Vercel with Upstash Redis, production env, smoke test                                                                                          | Accessibility and responsive pass (375–1440 px); README for judges                        | Public URL works; README run path tested                           |
 | 15 Dec | Buffer                                                                                                                                                   | Record the 3-minute video; submit on Superteam Earn by 12:00 UTC                          | Submitted                                                          |
 
 ## Cut list (roadmap slide only)
@@ -47,7 +47,7 @@ README), Solana integration, design and a clear 3-minute demo.
 
 | Item                                                                                                                                             | By     |
 | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
-| Deploy target (a Docker host; SSE needs a long-running Node server)                                                                              | 13 Dec |
+| Vercel project linked to the repo (root directory `apps/web`) with the Upstash Redis integration                                                 | 13 Dec |
 | Environment keys on the `reiy-finance` environment: `COINGECKO_PRO_API_KEY`, `JUPITER_API_KEY`, `MARKETSTACK_API_KEY`, `SOLANA_RPC_URL` (Helius) | 10 Dec |
 | Privy app (`NEXT_PUBLIC_PRIVY_APP_ID`), with email login and Solana embedded wallets enabled                                                     | 11 Dec |
 | A funded mainnet test wallet (≈ $30 USDC) for the demo buy                                                                                       | 12 Dec |
@@ -63,3 +63,12 @@ README), Solana integration, design and a clear 3-minute demo.
 | CoinGecko price vs Scaled UI multiplier unclear                  | Confirm on day 10 with live data; show the multiplier next to the premium until then    |
 | Marketstack free quota (100 requests/month)                      | One batched request per day for the watchlist                                           |
 | Scope creep                                                      | The cut list above; anything unfinished by 13 Dec becomes a slide                       |
+
+## Hosting decision
+
+Vercel for the hackathon, with Upstash Redis (shared cache across function instances, which also
+protects the Marketstack quota). SSE responses end at the function duration limit (300 s on Hobby,
+up to 800 s on Pro) and `EventSource` reconnects to a fresh snapshot. The geofence relies on
+Vercel's `x-vercel-ip-country` header. Each instance opens its own upstream WebSockets and keeps
+its own Command Feed state; fine at demo scale. After the hackathon, move the streams to a
+long-running Node service built from `apps/web/Dockerfile` if usage grows.
