@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "solana-dev-mcp": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://mcp.solana.com/mcp"],
+      "description": "Solana Official MCP: Truy vấn chuẩn Solana Docs, Token-2022 Extensions, @solana/kit và Solana Actions/Blinks"
+    },
+    "coingecko-mcp": {
+      "command": "npx",
+      "args": ["-y", "@coingecko/coingecko-mcp"],
+      "env": {
+        "COINGECKO_PRO_API_KEY": "${COINGECKO_PRO_API_KEY}",
+        "COINGECKO_ENVIRONMENT": "pro"
+      },
+      "description": "CoinGecko Official MCP: Truy xuất schema & dữ liệu trực tiếp từ /rwas/*, /onchain/* (GeckoTerminal) và /onchain/wallets/*"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "reiy",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Reiy Finance — nền tảng giao dịch và phân tích cổ phiếu token hóa trên Solana (monorepo)",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  }
+}
