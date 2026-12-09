@@ -1,0 +1,26 @@
+# Keep the build context small and free of secrets and host build output.
+**/node_modules
+**/.next
+**/dist
+**/coverage
+**/*.tsbuildinfo
+**/*.log
+**/.DS_Store
+
+# VCS, CI and editor files
+.git
+.github
+.idea
+.vscode
+.claude
+
+# Secrets: never send them to the Docker daemon
+.env
+.env.*
+**/*.pem
+secrets
+
+# The e2e suite is mounted into its containers by docker-compose.e2e.yml; excluding it here keeps
+# test edits from invalidating the app build cache.
+e2e
+docker-compose*.yml
