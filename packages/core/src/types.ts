@@ -3,7 +3,11 @@
  * only together with every consumer.
  */
 
-export type Issuer = 'xstocks' | 'ondo' | 'tessera' | 'oro';
+/** Issuers with their own routing rules or analytics. */
+export type KnownIssuer = 'xstocks' | 'ondo' | 'tessera' | 'oro';
+
+/** `other` covers every remaining CoinGecko issuer (Backpack, Securitize, ...). */
+export type Issuer = KnownIssuer | 'other';
 
 export type LegalStructure = 'TOKENIZED_EQUITY' | 'LOAN_PARTICIPATION';
 
