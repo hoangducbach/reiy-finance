@@ -19,3 +19,6 @@ secrets/
 .DS_Store
 .idea/
 .vscode/
+
+# Python bytecode (UI/UX Pro Max skill scripts)
+__pycache__/

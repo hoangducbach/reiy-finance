@@ -3,3 +3,6 @@ package-lock.json
 coverage
 dist
 .next
+
+# Vendored AI skills, installed by their CLIs
+.claude/skills
