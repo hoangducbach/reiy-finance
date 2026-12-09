@@ -18,7 +18,9 @@ const BUTTON_CLASS = 'h-11 min-w-11 cursor-pointer px-4';
 
 /** Header sign-in: Privy login, or the short address with a sign-out menu once signed in. */
 export function WalletButton() {
-  const { status, address, login, logout } = useWalletSession();
+  const { status, address, login, logout, preload } = useWalletSession();
+  // A closed login is not an error worth showing: the button simply stays "Sign in".
+  const signIn = () => void login().catch(() => {});
 
   if (status === 'unavailable') {
     return (
@@ -48,7 +50,14 @@ export function WalletButton() {
 
   if (status === 'signed-out') {
     return (
-      <Button variant="outline" className={BUTTON_CLASS} onClick={login}>
+      <Button
+        variant="outline"
+        className={BUTTON_CLASS}
+        onClick={signIn}
+        // Privy loads on demand; start the download as soon as a click looks likely.
+        onPointerEnter={preload}
+        onFocus={preload}
+      >
         Sign in
       </Button>
     );

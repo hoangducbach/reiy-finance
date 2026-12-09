@@ -1,10 +1,9 @@
 'use client';
 
-import { PrivyProvider, type PrivyClientConfig } from '@privy-io/react-auth';
-import { toSolanaWalletConnectors } from '@privy-io/react-auth/solana';
 import { QueryClientProvider } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
 import { useEffect, useState, type ReactNode } from 'react';
+import { WalletSessionProvider } from '@/features/wallet/wallet-session';
 import { WalletAvailableContext } from '@/hooks/use-wallet-available';
 import { createQueryClient } from '@/lib/query-client';
 
@@ -16,17 +15,6 @@ const ReactQueryDevtools =
         { ssr: false },
       )
     : () => null;
-
-/** Privy setup from FRONTEND.md §9: dark, Solana only, embedded wallets for new users. */
-function createPrivyConfig(): PrivyClientConfig {
-  return {
-    appearance: { theme: 'dark', walletChainType: 'solana-only' },
-    embeddedWallets: { solana: { createOnLogin: 'users-without-wallets' } },
-    externalWallets: {
-      solana: { connectors: toSolanaWalletConnectors(), chain: 'solana:mainnet' },
-    },
-  };
-}
 
 let warnedMissingPrivy = false;
 
@@ -52,24 +40,13 @@ export function Providers({
     );
   }, [walletAvailable]);
 
-  const content = (
+  // Privy is not imported here: `WalletSessionProvider` loads it on demand (FRONTEND.md §9).
+  return (
     <QueryClientProvider client={queryClient}>
       <WalletAvailableContext.Provider value={walletAvailable}>
-        {children}
+        <WalletSessionProvider privyAppId={appId}>{children}</WalletSessionProvider>
       </WalletAvailableContext.Provider>
       <ReactQueryDevtools />
     </QueryClientProvider>
-  );
-
-  return walletAvailable ? <PrivyWallets appId={appId}>{content}</PrivyWallets> : content;
-}
-
-function PrivyWallets({ appId, children }: { appId: string; children: ReactNode }) {
-  // Built once: a new config object on every render would make Privy re-initialize.
-  const [config] = useState(createPrivyConfig);
-  return (
-    <PrivyProvider appId={appId} config={config}>
-      {children}
-    </PrivyProvider>
   );
 }
