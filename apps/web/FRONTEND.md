@@ -6,17 +6,17 @@ change. The BFF contract the UI calls is [`API.md`](API.md).
 
 ## 1. Status
 
-The toolchain is set up; no product UI exists yet. What is in place:
+The toolchain and the app foundation are in place; no product screens exist yet. What is done:
 
 - Next.js 15 App Router scaffold from `create-next-app` (TypeScript, Tailwind CSS 4, `src/`).
 - shadcn/ui initialized with the CLI (Radix primitives, preset Nova, Lucide icons, Geist), plus
   base components in `src/components/ui`.
 - The monochrome design tokens in `src/app/globals.css`.
-- Every library in section 2, installed and type-checked, not yet wired.
+- Every library in section 2 installed and type-checked; React Query and Privy are wired.
+- The root layout, client providers and shared helpers (section 14, tasks 1–3).
 - The UI/UX Pro Max skill in `.claude/skills/ui-ux-pro-max` for design guidance.
 
-The default `src/app/page.tsx` and `layout.tsx` are still the scaffold's. Section 14 lists the
-first tasks.
+`src/app/page.tsx` is a neutral placeholder (the wordmark on black) until the app shell lands.
 
 ## 2. Stack
 
@@ -146,7 +146,7 @@ Live prices and mint safety come from `GET /api/stream/prices?mints=a,b` and
 One wallet layer handles both embedded wallets (email/social login) and external wallets
 (Phantom, Solflare, Backpack through Wallet Standard).
 
-Provider configuration to use when wiring it (reference, not yet in code):
+Provider configuration, as wired in `src/app/providers.tsx`:
 
 ```tsx
 'use client';
@@ -227,8 +227,10 @@ The skill's palettes are inputs; the colors in `design-system.md` win.
 
 ## 13. Testing
 
-- Unit and component tests sit next to the code (`*.test.tsx`) and run in the root Vitest setup.
-  Add `// @vitest-environment jsdom` at the top of files that render components.
+- Unit and component tests sit next to the code (`*.test.ts` or `*.test.tsx`) and run in the root
+  Vitest setup. Add `// @vitest-environment jsdom` at the top of files that render components or
+  hooks, and call Testing Library's `cleanup()` in `afterEach` (Vitest globals are off, so it does
+  not run on its own).
 - Use Testing Library queries by role and label; drive interaction with `user-event`.
 - Fake the network at the `fetch` boundary and fake `EventSource`; never call real APIs.
 - Playwright end-to-end tests come with the first complete screen; the Docker e2e suite keeps
@@ -237,12 +239,28 @@ The skill's palettes are inputs; the colors in `design-system.md` win.
 
 ## 14. First tasks (in order)
 
-1. Root layout: `className="dark"` on `<html>`, real metadata (title, description, Open Graph),
-   `<Toaster />`, `<TooltipProvider>`.
-2. Client `Providers`: `QueryClientProvider` (+ devtools in development) and `PrivyProvider`
-   (section 9). Add `NEXT_PUBLIC_PRIVY_APP_ID` to `.env.local`.
-3. Shared helpers: `fetchJson` with typed BFF errors, number and address formatters,
-   `useEventSource`.
+1. **Done.** Root layout (`src/app/layout.tsx`): `className="dark"` on `<html>`, metadata
+   (title, description, Open Graph, `themeColor` `#000000`), `<Providers>`, `<TooltipProvider>`
+   and `<Toaster theme="dark" />` (fixed theme, so no `next-themes` provider is needed).
+2. **Done.** Client `Providers` (`src/app/providers.tsx`): one `QueryClient` per browser session
+   from `createQueryClient()` (`src/lib/query-client.ts`: `staleTime` 30 s, no refetch on focus,
+   one retry for network errors and 5xx only, mutations never retry), React Query Devtools in
+   development only, and `PrivyProvider` (section 9) when `NEXT_PUBLIC_PRIVY_APP_ID` is set.
+   Without it the app renders without Privy and warns once in development; components check
+   `useWalletAvailable()` (`src/hooks/use-wallet-available.ts`) before they call Privy hooks.
+3. **Done.** Shared helpers:
+   - `src/lib/api.ts`: `fetchJson<T>(path, init?)` returns `data`; `fetchJsonEnvelope<T>` also
+     returns `attribution`. `init.json` sends a JSON body, `init.signal` aborts (the abort error
+     is rethrown untouched), `init.fetch` is injectable. Every failure is a `BffError` with
+     `status`, `code`, `message` and `details`; `code` is one of the API.md codes or
+     `NETWORK_ERROR` (status 0), `INVALID_RESPONSE`, `UNKNOWN_ERROR`. Use `isBffError(e, code)`.
+   - `src/lib/format.ts`: `formatUsd`, `formatPct` (signed, real minus sign), `formatTokenAmount`
+     (decimal strings, no floats, rounds toward zero), `shortAddress` (`Xsc9…qEh`),
+     `relativeTime(from, now)`.
+   - `src/hooks/use-event-source.ts`: `useEventSource<Events>(url, handlers, options?)` returns
+     `{ status, lastEventAt }`. It JSON-parses each event, skips data that is not JSON, keeps
+     handlers in a ref, closes on unmount or `url` change, and closes after the tab is hidden
+     for 5 minutes, reopening when it is visible again.
 4. App shell: header with mono nav, wallet button, region notice.
 5. Screener (`/api/rwa/screener`, TanStack Table + Virtual, live prices via SSE).
 6. Token detail: chart, safety panel, issuer tokens, holders (with attribution).
