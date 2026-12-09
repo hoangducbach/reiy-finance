@@ -55,7 +55,27 @@ type Prepared = SwapQuote & {
 };
 
 const BUY_ID = `buy_below_reference:${COMMAND_FEED.rwa}:${FEED_XSTOCK.mint}`;
-const BUY_TITLE = `Buy ${COMMAND_FEED.name} 1.0% below the NYSE close of ${catalog.referencePrice.closeDate}, through ${FEED_XSTOCK.symbol}`;
+/** Mirrors formatTradingDate in @reiy/core: "2026-12-08" -> "Dec 8" (the e2e runner has no packages). */
+function formatTradingDate(isoDate: string): string {
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  const [, month, day] = isoDate.split('-');
+  return `${months[Number(month) - 1]} ${Number(day)}`;
+}
+
+const BUY_TITLE = `Buy ${COMMAND_FEED.name} 1.0% below the NYSE close of ${formatTradingDate(catalog.referencePrice.closeDate)}, through ${FEED_XSTOCK.symbol}`;
 const SAFETY_ID = `safety_alert:${RWA.paused}:${PAUSED_MINT}`;
 
 /**
@@ -245,7 +265,7 @@ describe('POST /api/commands/prepare', () => {
         attribution: ATTRIBUTION,
         current: {
           id: BUY_ID,
-          title: `Buy ${COMMAND_FEED.name} 0.2% below the NYSE close of ${catalog.referencePrice.closeDate}, through ${FEED_XSTOCK.symbol}`,
+          title: `Buy ${COMMAND_FEED.name} 0.2% below the NYSE close of ${formatTradingDate(catalog.referencePrice.closeDate)}, through ${FEED_XSTOCK.symbol}`,
           metrics: { priceUsd: 599, referenceCloseUsd: catalog.referencePrice.closes.SPY },
         },
       });

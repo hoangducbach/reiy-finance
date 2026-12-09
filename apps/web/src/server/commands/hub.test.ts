@@ -23,7 +23,7 @@ import {
 import type { FakeMarket } from './test-support';
 
 const BUY_ID = `buy_below_reference:${ASSET_ID}:${NVDAX}`;
-const BUY_TITLE = 'Buy NVIDIA 1.0% below the NYSE close of 2026-12-08, through NVDAx';
+const BUY_TITLE = 'Buy NVIDIA 1.0% below the NYSE close of Dec 8, through NVDAx';
 const DEMO_MINT = address(41);
 const DEMO_BUY_ID = `buy_below_reference:${DEMO_ASSET_ID}:${DEMO_MINT}`;
 const DEMO_ALERT_ID = `safety_alert:${DEMO_ASSET_ID}:${DEMO_MINT}`;
@@ -143,7 +143,7 @@ describe('command hub: feed', () => {
     expect(first.upserts).toHaveLength(1);
     expect(first.upserts[0]).toMatchObject({
       id: BUY_ID,
-      title: 'Buy NVIDIA 1.3% below the NYSE close of 2026-12-08, through NVDAx',
+      title: 'Buy NVIDIA 1.3% below the NYSE close of Dec 8, through NVDAx',
       metrics: { priceUsd: 98.7 },
     });
 
@@ -374,7 +374,7 @@ describe('command hub: devnet demo', () => {
       assetName: 'Reiy Demo Stock (devnet)',
       token: { mint: DEMO_MINT, symbol: 'DEMOx', issuerId: 'reiy-demo' },
       // Tuesday 11:00 New York: the latest published close is Monday's.
-      title: 'Buy Reiy Demo Stock (devnet) 1.0% below the NYSE close of 2026-12-07, through DEMOx',
+      title: 'Buy Reiy Demo Stock (devnet) 1.0% below the NYSE close of Dec 7, through DEMOx',
       metrics: { priceUsd: 99, referenceCloseUsd: 100, referenceDate: '2026-12-07' },
     });
     // Devnet only: never priced through CoinGecko, never read by the mainnet safety hub.

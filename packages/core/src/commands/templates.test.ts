@@ -4,6 +4,7 @@ import {
   buyBelowReferenceTitle,
   explainChoice,
   formatPct,
+  formatTradingDate,
   formatUsd,
   multiplierAlertTitle,
   offHoursGapTitle,
@@ -46,7 +47,7 @@ describe('titles', () => {
         referenceDate: '2026-12-08',
         tokenSymbol: 'NVDAx',
       }),
-    ).toBe('Buy NVIDIA 0.8% below the NYSE close of 2026-12-08, through NVDAx');
+    ).toBe('Buy NVIDIA 0.8% below the NYSE close of Dec 8, through NVDAx');
   });
 
   it('builds the off-hours titles in both directions', () => {
@@ -99,5 +100,19 @@ describe('explainChoice', () => {
     expect(explainChoice({ ...base, amountUsd: '20.5', runnerUp: null })).toBe(
       'NVDAx is the only NVIDIA token quoted for $20.50 after fees.',
     );
+  });
+});
+
+describe('formatTradingDate', () => {
+  it.each([
+    ['2026-12-08', 'Dec 8'],
+    ['2027-01-15', 'Jan 15'],
+    ['2026-07-04', 'Jul 4'],
+  ])('formats %s as %s', (input, expected) => {
+    expect(formatTradingDate(input)).toBe(expected);
+  });
+
+  it.each(['', '2026-13-01', '08/12/2026', 'Dec 8'])('returns %j unchanged', (input) => {
+    expect(formatTradingDate(input)).toBe(input);
   });
 });

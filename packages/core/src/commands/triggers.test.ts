@@ -169,7 +169,7 @@ describe('buildCommand', () => {
       assetId: 'nvidia',
       assetName: 'NVIDIA',
       token: { mint: NVDAX, symbol: 'NVDAx', issuerId: 'xstocks-ecosystem' },
-      title: 'Buy NVIDIA 0.8% below the NYSE close of 2026-12-08, through NVDAx',
+      title: 'Buy NVIDIA 0.8% below the NYSE close of Dec 8, through NVDAx',
       action: { kind: 'buy', suggestedAmountUsd: '20' },
       metrics: {
         priceUsd: 99.2,

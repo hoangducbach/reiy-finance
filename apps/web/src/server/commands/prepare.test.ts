@@ -320,7 +320,7 @@ describe('POST /api/commands/prepare: stale commands', () => {
         attribution: 'Powered by CoinGecko API',
         current: {
           id: BUY_ID,
-          title: 'Buy NVIDIA 0.4% below the NYSE close of 2026-12-08, through NVDAx',
+          title: 'Buy NVIDIA 0.4% below the NYSE close of Dec 8, through NVDAx',
           metrics: { priceUsd: 99.6, referenceCloseUsd: 100 },
         },
       },

@@ -27,13 +27,26 @@ export function formatUtcTime(epochMs: number): string {
   return `${new Date(epochMs).toISOString().slice(11, 16)} UTC`;
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * Formats a `YYYY-MM-DD` trading date as "Dec 8" for consumer copy. The date is a calendar date,
+ * so it is formatted without any time zone math. Anything else is returned unchanged.
+ */
+export function formatTradingDate(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  const month = match ? MONTHS[Number(match[2]) - 1] : undefined;
+  if (!match || month === undefined) return isoDate;
+  return `${month} ${Number(match[3])}`;
+}
+
 export function buyBelowReferenceTitle(p: {
   assetName: string;
   discountPct: number;
   referenceDate: string;
   tokenSymbol: string;
 }): string {
-  return `Buy ${p.assetName} ${formatPct(p.discountPct)} below the NYSE close of ${p.referenceDate}, through ${p.tokenSymbol}`;
+  return `Buy ${p.assetName} ${formatPct(p.discountPct)} below the NYSE close of ${formatTradingDate(p.referenceDate)}, through ${p.tokenSymbol}`;
 }
 
 export function offHoursGapTitle(p: { assetName: string; premiumPct: number }): string {

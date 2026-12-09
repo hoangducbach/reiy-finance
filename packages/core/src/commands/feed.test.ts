@@ -50,7 +50,7 @@ describe('buy_below_reference', () => {
     const result = run([nvidiaAt(99.2)]);
     expect(ids(result)).toEqual([BUY]);
     expect(result.commands[0]?.title).toBe(
-      'Buy NVIDIA 0.8% below the NYSE close of 2026-12-08, through NVDAx',
+      'Buy NVIDIA 0.8% below the NYSE close of Dec 8, through NVDAx',
     );
     expect(result.upserts).toEqual(result.commands);
     expect(result.removals).toEqual([]);
@@ -66,7 +66,7 @@ describe('buy_below_reference', () => {
     const stays = run([nvidiaAt(99.4)], { now: later, previous: first.state });
     expect(ids(stays)).toEqual([BUY]);
     expect(stays.commands[0]?.title).toBe(
-      'Buy NVIDIA 0.6% below the NYSE close of 2026-12-08, through NVDAx',
+      'Buy NVIDIA 0.6% below the NYSE close of Dec 8, through NVDAx',
     );
     const leaves = run([nvidiaAt(99.51)], { now: later + 1, previous: stays.state });
     expect(ids(leaves)).toEqual([]);
@@ -154,7 +154,7 @@ describe('off_hours_gap', () => {
   it('says below for a discount, next to the buy command', () => {
     const result = run([nvidiaAt(98)], { session: 'PRE_MARKET' });
     expect(result.commands.map((c) => c.title)).toEqual([
-      'Buy NVIDIA 2.0% below the NYSE close of 2026-12-08, through NVDAx',
+      'Buy NVIDIA 2.0% below the NYSE close of Dec 8, through NVDAx',
       'NVIDIA trades 2.0% below its last NYSE close while the market is closed',
     ]);
   });
