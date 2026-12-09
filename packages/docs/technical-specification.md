@@ -267,14 +267,32 @@ Endpoint shapes below follow CoinGecko's official API reference (checked through
 
 **Mandatory Attribution Requirement:** Every UI component that displays onchain price data, pool charts or holder lists from the `/onchain/*` group must clearly show the GeckoTerminal logo and the text **"Powered by CoinGecko API"**.
 
-### 3.3. Points That Need Live Confirmation
+### 3.3. Live Confirmation (2026-12-09, pro key)
 
-The reference does not settle these. Confirm them with a real API key before the demo:
+Checked against the live API with the team's pro key:
 
-- The `platforms` entry value for Solana on `/rwas/{id}` tokens: a plain mint string or an object with `contract_address`. The client accepts both.
-- Whether wallet balance items really return `balance: null`.
-- Whether `holders=40` is accepted on Solana, and the address limit of the per-network `token_price` endpoint on our plan.
-- The minimum plan for each endpoint.
+| Point                                              | Result                                                                                                                                                                                                                                                          |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Solana entry in `platforms` on `/rwas/{id}` tokens | A plain mint string under the key `solana` (e.g. NVDAx `Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh`, NVDAon `gEGtLTPNQ7jcg25zTetkbmF7teoDLcrfTnQfmn2ondo`).                                                                                                    |
+| Issuer ids                                         | `xstocks-ecosystem`, `ondo-tokenized-assets`, `tessera-tokenized-pre-ipo-assets` (34 issuers in total; no Oro).                                                                                                                                                 |
+| `holders=40` on Solana                             | Accepted; returns 40 holders. `label` can be `null`.                                                                                                                                                                                                            |
+| `token_price` address limit                        | 100 distinct Solana mints in one request return HTTP 200. The BFF keeps chunks of 30 to stay well inside the limit. Tokens without a pool are left out of the result.                                                                                           |
+| Token info authorities                             | `mint_authority` / `freeze_authority` are `"yes"`, `"no"` or `null`, not addresses. `is_honeypot` can be the string `"unknown"`.                                                                                                                                |
+| Wallet balances / PnL                              | Work on our plan with `networks=solana`. Mixing `solana,eth` returns HTTP 400 ("Request one chain family at a time"). `balance` was never `null` in the sample; the `balance_raw` fallback stays as a guard. PnL `unrealized_pnl_usd` can be `null` per token.  |
+| WebSocket `OnchainSimpleTokenPrice`                | Works on our plan. See §1 of the stream module (`packages/coingecko/src/stream-protocol.ts`): banner `code 3000`, `welcome`, `confirm_subscription`, per-token `code 2000` acks, bare updates with `t` in seconds and `v` as 24h volume, JSON pings every 10 s. |
+
+Still open: the minimum plan for each endpoint, and the exact WebSocket auth/plan error shape.
+
+Token-2022 facts from mainnet mints:
+
+- NVDAx: extensions MetadataPointer, PermanentDelegate, DefaultAccountState, ScaledUiAmountConfig, PausableConfig, ConfidentialTransferMint, TransferHook and TokenMetadata; 8 decimals.
+- NVDAon: the same minus PermanentDelegate; 9 decimals.
+- Both carry TransferHook with the all-zero program id, which means no hook is set. The safety report shows `transferHookProgramId: null` for them.
+
+Jupiter facts from the live API:
+
+- Keyless requests to `/swap/v2/order` work.
+- Ondo stocks route through USDC via JupiterZ RFQ and come back `gasless: true`.
 
 ---
 
