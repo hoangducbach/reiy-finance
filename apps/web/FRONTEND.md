@@ -6,7 +6,8 @@ change. The BFF contract the UI calls is [`API.md`](API.md).
 
 ## 1. Status
 
-The toolchain and the app foundation are in place; no product screens exist yet. What is done:
+The toolchain, the app foundation and the first product screen (the Command Feed home with its
+asset sheet) are in place. What is done:
 
 - Next.js 15 App Router scaffold from `create-next-app` (TypeScript, Tailwind CSS 4, `src/`).
 - shadcn/ui initialized with the CLI (Radix primitives, preset Nova, Lucide icons, Geist), plus
@@ -16,7 +17,7 @@ The toolchain and the app foundation are in place; no product screens exist yet.
 - The root layout, client providers and shared helpers (section 14, tasks 1–3).
 - The UI/UX Pro Max skill in `.claude/skills/ui-ux-pro-max` for design guidance.
 
-`src/app/page.tsx` is a neutral placeholder (the wordmark on black) until the app shell lands.
+`src/app/page.tsx` is the Command Feed home (section 14, tasks 4a and 4b).
 
 ## 2. Stack
 
@@ -261,7 +262,53 @@ The skill's palettes are inputs; the colors in `design-system.md` win.
      `{ status, lastEventAt }`. It JSON-parses each event, skips data that is not JSON, keeps
      handlers in a ref, closes on unmount or `url` change, and closes after the tab is hidden
      for 5 minutes, reopening when it is visible again.
-4. App shell: header with mono nav, wallet button, region notice.
+4. App shell: header with mono nav, wallet button, region notice. Partly done: the home header
+   (`src/components/site-header.tsx`: wordmark, `[ TOKENIZED US STOCKS ON SOLANA ]`, wallet
+   button) and footer (`site-footer.tsx`: CoinGecko attribution, "Not available to US persons").
+   Still to do: mono nav once there is a second screen.
+   - **4a. Done. Command Feed home (`/`).** `src/app/page.tsx` (server) renders the header, the
+     hero line and `<CommandFeed>` inside `<Suspense>` (it reads the URL). Modules:
+     - `features/commands/api.ts`: stream path, `commandsStreamUrl(wallet)` (adds `?wallet=` only
+       for a valid base58 address), SSE event types, `MAX_VISIBLE_COMMANDS` (5).
+     - `features/commands/reducer.ts`: pure `snapshot` / `upsert` / `remove` reducer. Snapshots
+       replace the list in server order; an `upsert` of a known id replaces it in place, a new id
+       goes last (the event carries no rank); at most 5.
+     - `features/commands/hooks.ts`: `useCommandFeed(wallet)` on `/api/stream/commands` with
+       `connection` = `connecting` | `live` | `reconnecting` (browser retrying, list kept and
+       marked stale) | `failed` (`EventSource` closed for good, i.e. the server refused the stream
+       with a 4xx/5xx) and a user-driven `retry()`. Never polls.
+     - `features/commands/components`: `CommandFeed` (container: session chip, freshness, list,
+       asset sheet), `CommandList` (skeleton, empty, reconnecting, error states; Motion layout
+       animations ≤ 300 ms with `MotionConfig reducedMotion="user"`), memoized `CommandCard`
+       (title as a stretched button so the whole card is one tab stop; one ≥ 44 px action:
+       `Buy $20` / `Sell half` / `Why?`), `FeedStatus` (NYSE session chip and an "updated n s ago"
+       hint that ticks with `useNow` in its own leaf component).
+     - `features/wallet`: `WalletSessionProvider` / `useWalletSession()` is the only code that
+       calls Privy hooks (`usePrivy`, `useWallets` from `@privy-io/react-auth/solana`). Without
+       Privy it reports `unavailable` and `WalletButton` shows a disabled "Wallet not configured"
+       button with a tooltip.
+     - `features/market/format.ts`: `formatCompactUsd`, `formatCloseDate` (UTC, `Dec 8`),
+       `formatMultiplier`, `formatUsdAmount` (decimal string, no floats), `sessionLabel`.
+     - Shared: `components/section-label.tsx` (`[ LABEL ]`), `components/premium.tsx` (signed
+       premium with an arrow), `components/coingecko-attribution.tsx`; generic hooks
+       `hooks/use-now.ts` and `hooks/use-media-query.ts`.
+   - **4b. Done. Asset sheet.** Opened from a card or its action; URL-synced with
+     `?asset={assetId}&mint={mint}` (`useAssetSheetParams` in `features/assets/hooks.ts`: push on
+     open, back on close when we pushed, replace when a token is picked). Right side from 768 px,
+     bottom sheet below. Modules:
+     - `features/assets/api.ts`: `assetKeys`, `fetchAssetDetail`, `fetchTokenQuotes` (prices and
+       reserves, attribution), `fetchTokenSafety`, stream URLs.
+     - `features/assets/hooks.ts`: `useAssetDetail`, `useLiveTokenQuotes(mints)` (REST, then one
+       `/api/stream/prices` `EventSource` that writes into the same query entry),
+       `useTokenSafety(mint)` (REST, then `/api/stream/safety` into the query cache).
+     - `features/assets/token-options.ts`: pure join of tokens and quotes, premium vs the NYSE
+       close, `Cheapest` / `Deepest` badges (only when two or more tokens compare).
+     - `features/assets/safety-text.ts`: pure `describeSafety(report)` mapping every
+       `TokenSafetyReport` field to a plain sentence; only blocking lines use `--warning`.
+     - `features/assets/components`: `AssetSheet`, `TokenOptionList`, `SafetySummary`, and a trade
+       placeholder (disabled button, "Trading arrives in the next step."; "Trading blocked" while
+       the guard blocks the token). An asset the market-data routes do not know (the devnet demo
+       asset) falls back to its command's token, price and reserve.
 5. Screener (`/api/rwa/screener`, TanStack Table + Virtual, live prices via SSE).
 6. Token detail: chart, safety panel, issuer tokens, holders (with attribution).
 7. Trade panel: buy/sell form, quote, sign, execute, toasts.

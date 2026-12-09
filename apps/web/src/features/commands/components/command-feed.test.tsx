@@ -1,0 +1,226 @@
+// @vitest-environment jsdom
+import type { Command } from '@reiy/core';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MotionGlobalConfig } from 'motion/react';
+import type { ReactNode } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { UNAVAILABLE_WALLET_SESSION, WalletSessionContext } from '@/features/wallet/wallet-session';
+import { makeCommand } from '../testing';
+import { CommandFeed } from './command-feed';
+
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => router,
+  usePathname: () => '/',
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+vi.mock('@privy-io/react-auth', () => ({ usePrivy: () => ({}) }));
+vi.mock('@privy-io/react-auth/solana', () => ({ useWallets: () => ({ wallets: [] }) }));
+
+class FakeEventSource extends EventTarget {
+  static instances: FakeEventSource[] = [];
+  readyState = 0;
+
+  constructor(readonly url: string) {
+    super();
+    FakeEventSource.instances.push(this);
+  }
+
+  close(): void {
+    this.readyState = 2;
+  }
+
+  emit(name: string, data: unknown): void {
+    this.readyState = 1;
+    this.dispatchEvent(new MessageEvent(name, { data: JSON.stringify(data) }));
+  }
+
+  /** A dropped stream: the browser keeps retrying (CONNECTING). */
+  drop(): void {
+    this.readyState = 0;
+    this.dispatchEvent(new Event('error'));
+  }
+
+  /** A refused stream (4xx before it started): the browser gives up (CLOSED). */
+  refuse(): void {
+    this.readyState = 2;
+    this.dispatchEvent(new Event('error'));
+  }
+
+  static latest(): FakeEventSource {
+    const source = FakeEventSource.instances.at(-1);
+    if (!source) throw new Error('no EventSource was created');
+    return source;
+  }
+}
+
+const createEventSource = (url: string) => new FakeEventSource(url) as unknown as EventSource;
+
+const WALLET = 'Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh';
+
+function renderFeed(session = UNAVAILABLE_WALLET_SESSION): void {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queryClient}>
+      <WalletSessionContext.Provider value={session}>{children}</WalletSessionContext.Provider>
+    </QueryClientProvider>
+  );
+  render(<CommandFeed createEventSource={createEventSource} />, { wrapper });
+}
+
+function emit(name: string, data: unknown): void {
+  act(() => FakeEventSource.latest().emit(name, data));
+}
+
+function titles(): string[] {
+  const list = screen.getByRole('list', { name: 'Commands' });
+  return within(list)
+    .getAllByRole('heading', { level: 3 })
+    .map((heading) => heading.textContent ?? '');
+}
+
+const buy = makeCommand({ id: 'buy', title: 'Buy S&P 500 ETF 1.0% below the NYSE close' });
+const alert: Command = makeCommand({
+  id: 'alert',
+  type: 'safety_alert',
+  assetId: 'paused-corp',
+  assetName: 'Paused Corp',
+  token: { mint: 'PAUSx1111111111111111111111111111111111111', symbol: 'PAUSX', issuerId: null },
+  title: 'PAUSX is paused by its issuer — trading is blocked',
+  action: { kind: 'view' },
+  severity: 'warning',
+  metrics: {
+    priceUsd: 12.5,
+    referenceCloseUsd: null,
+    referenceDate: null,
+    premiumPct: null,
+    reserveUsd: null,
+    session: 'REGULAR',
+  },
+});
+
+beforeAll(() => {
+  // Exit animations finish at once, so removed cards leave the DOM on the next frame.
+  MotionGlobalConfig.skipAnimations = true;
+});
+
+beforeEach(() => {
+  FakeEventSource.instances = [];
+  router.push.mockClear();
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('CommandFeed', () => {
+  it('shows three skeleton cards until the snapshot arrives', () => {
+    renderFeed();
+
+    expect(FakeEventSource.latest().url).toBe('/api/stream/commands');
+    expect(screen.getAllByTestId('command-skeleton')).toHaveLength(3);
+    expect(screen.getByText('Connecting…')).toBeTruthy();
+  });
+
+  it('renders the commands of the snapshot in server order', () => {
+    renderFeed();
+    emit('snapshot', { commands: [alert, buy], attribution: 'Powered by CoinGecko API' });
+
+    expect(screen.queryAllByTestId('command-skeleton')).toHaveLength(0);
+    expect(titles()).toEqual([alert.title, buy.title]);
+    expect(screen.getByRole('button', { name: 'Buy $20 — SPYX' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Why? — PAUSX' })).toBeTruthy();
+    expect(screen.getByText('Opportunity')).toBeTruthy();
+    expect(screen.getByText('Warning')).toBeTruthy();
+    expect(screen.getByText('vs NYSE close Dec 8')).toBeTruthy();
+    expect(screen.getByText('−1.0%')).toBeTruthy();
+    expect(screen.getByText('reserve $5.0M')).toBeTruthy();
+    // The session chip reads the first command's metrics.
+    expect(screen.getByText('NYSE open')).toBeTruthy();
+    expect(screen.getByText(/^updated /)).toBeTruthy();
+  });
+
+  it('shows the calm empty state for an empty feed', () => {
+    renderFeed();
+    emit('snapshot', { commands: [] });
+
+    expect(screen.getByText('Nothing to act on right now — markets are calm.')).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Commands' })).toBeNull();
+  });
+
+  it('applies upserts and removals', async () => {
+    renderFeed();
+    emit('snapshot', { commands: [buy] });
+
+    emit('upsert', { command: alert });
+    expect(titles()).toEqual([buy.title, alert.title]);
+
+    emit('upsert', { command: { ...buy, title: 'Buy S&P 500 ETF 1.2% below the NYSE close' } });
+    expect(titles()).toEqual(['Buy S&P 500 ETF 1.2% below the NYSE close', alert.title]);
+
+    emit('remove', { id: 'buy', reason: 'TRIGGER_GONE' });
+    await waitFor(() => expect(titles()).toEqual([alert.title]));
+  });
+
+  it('keeps the last commands and says it is reconnecting when the stream drops', () => {
+    renderFeed();
+    emit('snapshot', { commands: [buy] });
+
+    act(() => FakeEventSource.latest().drop());
+
+    expect(screen.getByRole('status').textContent).toContain('Reconnecting…');
+    expect(screen.getByText(/^Reconnecting… last update/)).toBeTruthy();
+    expect(titles()).toEqual([buy.title]);
+    // No polling and no second stream: the browser's EventSource retries on its own.
+    expect(FakeEventSource.instances).toHaveLength(1);
+  });
+
+  it('shows an error when the server refuses the stream, and retries on request', async () => {
+    const user = userEvent.setup();
+    renderFeed();
+
+    act(() => FakeEventSource.latest().refuse());
+
+    expect(screen.getByRole('alert').textContent).toContain('The feed could not start.');
+    expect(screen.queryAllByTestId('command-skeleton')).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(FakeEventSource.instances).toHaveLength(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getAllByTestId('command-skeleton')).toHaveLength(3);
+  });
+
+  it('asks for a personal feed when a Solana wallet is connected', () => {
+    renderFeed({ ...UNAVAILABLE_WALLET_SESSION, status: 'signed-in', address: WALLET });
+    expect(FakeEventSource.latest().url).toBe(`/api/stream/commands?wallet=${WALLET}`);
+  });
+
+  it('opens the asset sheet from the card and from its action', async () => {
+    const user = userEvent.setup();
+    renderFeed();
+    emit('snapshot', { commands: [buy] });
+
+    await user.click(screen.getByRole('button', { name: buy.title }));
+    await user.click(screen.getByRole('button', { name: 'Buy $20 — SPYX' }));
+
+    const href = `/?asset=sp500-tokenized-etf&mint=${buy.token.mint}`;
+    expect(router.push).toHaveBeenNthCalledWith(1, href, { scroll: false });
+    expect(router.push).toHaveBeenNthCalledWith(2, href, { scroll: false });
+  });
+
+  it('reaches the card with the keyboard', async () => {
+    const user = userEvent.setup();
+    renderFeed();
+    emit('snapshot', { commands: [buy] });
+
+    await user.tab();
+    expect(document.activeElement?.textContent).toBe(buy.title);
+    await user.keyboard('{Enter}');
+    expect(router.push).toHaveBeenCalledTimes(1);
+  });
+});
