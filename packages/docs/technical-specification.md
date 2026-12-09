@@ -57,10 +57,12 @@ So that AI agents and IDEs (Cursor, Claude Code) can query Solana's official doc
 The technical role of each MCP server in the system:
 
 **Solana MCP** (`https://mcp.solana.com/mcp`):
+
 - Provides the tools `Solana_Expert__Ask_For_Help` and `Solana_Documentation_Search` to verify the byte layout of Token-2022 extensions (ScaledUiAmountConfig, PausableConfig, PermanentDelegate, TransferHook) against the latest `@solana/spl-token` release.
 - Validates the transaction version standard (VersionedTransaction v0) and the CORS header specification for Solana Actions v2.
 
 **CoinGecko MCP** (`@coingecko/coingecko-mcp`):
+
 - Validates the response structure (JSON Schema) of the new `/api/v3/rwas/*` endpoint group (launched late 2026) and the `/api/v3/onchain/wallets/{address}/*` group.
 - Tests the `networks=solana` filter to prevent HTTP 400 Bad Request errors when querying wallet portfolios.
 
@@ -72,12 +74,12 @@ According to the official Solana documentation (SPL Token-2022 Program ID: `Toke
 
 ### 2.1. Analysis of the 4 Critical Token Extensions
 
-| Extension | Type Enum (`@solana/spl-token`) | Economic & Technical Impact | Mandatory Rule at SolRWA Terminal |
-|---|---|---|---|
-| Scaled UI Amount | `ExtensionType.ScaledUiAmount` | The Mint account stores a `multiplier` (f64) field plus `newMultiplier` and `newMultiplierEffectiveTimestamp`. The displayed balance is `raw_amount * active_multiplier`, but the stored on-chain balance (`raw_amount`) does not change. | Every `amount` parameter sent to Jupiter Swap V2 must be computed in Raw Base Units (`<= raw_balance`). Never use the multiplied balance as the cap for a sell order. |
-| Pausable | `ExtensionType.Pausable` | The Mint account holds a boolean `paused` state. When `paused === true`, every Transfer, MintTo and Burn fails at the Solana runtime. | Check the state live via RPC before building a transaction. If `paused === true`, disable the Buy/Sell buttons and show the error code `MINT_PAUSED_BY_ISSUER`. |
-| Permanent Delegate | `ExtensionType.PermanentDelegate` | Grants a permanent delegate address controlled by the issuer the right to transfer or burn tokens from any token account without the holder's signature. | Must display a transparency badge disclosing issuer control in the token details panel. |
-| Transfer Hook | `ExtensionType.TransferHook` | Calls a whitelist/blacklist (KYC/AML) verification program on every token transfer. | Pass all required auxiliary accounts (`extraAccountMetaList`) through the Jupiter router. Direct peer-to-peer transfers that bypass the router are prohibited. |
+| Extension          | Type Enum (`@solana/spl-token`)   | Economic & Technical Impact                                                                                                                                                                                                               | Mandatory Rule at SolRWA Terminal                                                                                                                                     |
+| ------------------ | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scaled UI Amount   | `ExtensionType.ScaledUiAmount`    | The Mint account stores a `multiplier` (f64) field plus `newMultiplier` and `newMultiplierEffectiveTimestamp`. The displayed balance is `raw_amount * active_multiplier`, but the stored on-chain balance (`raw_amount`) does not change. | Every `amount` parameter sent to Jupiter Swap V2 must be computed in Raw Base Units (`<= raw_balance`). Never use the multiplied balance as the cap for a sell order. |
+| Pausable           | `ExtensionType.Pausable`          | The Mint account holds a boolean `paused` state. When `paused === true`, every Transfer, MintTo and Burn fails at the Solana runtime.                                                                                                     | Check the state live via RPC before building a transaction. If `paused === true`, disable the Buy/Sell buttons and show the error code `MINT_PAUSED_BY_ISSUER`.       |
+| Permanent Delegate | `ExtensionType.PermanentDelegate` | Grants a permanent delegate address controlled by the issuer the right to transfer or burn tokens from any token account without the holder's signature.                                                                                  | Must display a transparency badge disclosing issuer control in the token details panel.                                                                               |
+| Transfer Hook      | `ExtensionType.TransferHook`      | Calls a whitelist/blacklist (KYC/AML) verification program on every token transfer.                                                                                                                                                       | Pass all required auxiliary accounts (`extraAccountMetaList`) through the Jupiter router. Direct peer-to-peer transfers that bypass the router are prohibited.        |
 
 ### 2.2. Calculation Algorithm & Transaction Amount Checks (TypeScript Implementation)
 
@@ -110,7 +112,7 @@ const MULTIPLIER_GUARD_WINDOW_SEC = 15 * 60; // Lock buying ±15 minutes around 
 
 export async function inspectRwaMintSafety(
   rpcUrl: string,
-  mintAddress: string
+  mintAddress: string,
 ): Promise<TokenSafetyReport> {
   const connection = new Connection(rpcUrl, 'confirmed');
   const mintPubkey = new PublicKey(mintAddress);
@@ -150,8 +152,7 @@ export async function inspectRwaMintSafety(
 
   if (scaledConfig) {
     const effectiveTs = Number(scaledConfig.newMultiplierEffectiveTimestamp);
-    activeMultiplier =
-      nowSec >= effectiveTs ? scaledConfig.newMultiplier : scaledConfig.multiplier;
+    activeMultiplier = nowSec >= effectiveTs ? scaledConfig.newMultiplier : scaledConfig.multiplier;
 
     if (effectiveTs > 0 && Math.abs(nowSec - effectiveTs) <= MULTIPLIER_GUARD_WINDOW_SEC) {
       inMultiplierTransitionWindow = true;
@@ -195,7 +196,7 @@ export function computeSafeSellRawAmount(params: {
 }): bigint {
   const scaleFactor = 10 ** params.decimals;
   const estimatedRaw = BigInt(
-    Math.floor((params.desiredUiAmount / params.activeMultiplier) * scaleFactor)
+    Math.floor((params.desiredUiAmount / params.activeMultiplier) * scaleFactor),
   );
   return estimatedRaw > params.rawBalance ? params.rawBalance : estimatedRaw;
 }
@@ -210,10 +211,12 @@ All requests to CoinGecko are made from the Next.js BFF layer using the `x-cg-pr
 ### 3.1. CoinGecko RWA Endpoints (`/api/v3/rwas/*`)
 
 **`GET /api/v3/rwas/list`** (Redis TTL: 900s)
+
 - Purpose: Retrieve the full catalog of underlying RWA assets (including untokenized assets added since 18/11/2026) to build the search index and map `rwa_id` values (e.g. `nvidia`, `spdr-s-p-500-etf`).
 - Parameters: `asset_type` (`stock`, `etf`, `commodity`, `treasury`, `private_credit`).
 
 **`GET /api/v3/rwas/markets`** (Redis TTL: 60s)
+
 - Purpose: Provide data for the unified Multi-Issuer Screener table.
 - Required parameters:
   - `vs_currency=usd`
@@ -221,6 +224,7 @@ All requests to CoinGecko are made from the Next.js BFF layer using the `x-cg-pr
   - `include_non_tokenized=false` (default: show only assets that already have tokens; switch to `true` when the user enables the potential-assets / Pipeline filter).
 
 **`GET /api/v3/rwas/{id}`** (Redis TTL: 60s)
+
 - Purpose: Retrieve detailed data for one underlying asset, including all issued multi-chain tokens.
 - Required parameters:
   - `tokens=true` (returns the contract addresses per issuer, such as xStocks and Ondo)
@@ -229,22 +233,24 @@ All requests to CoinGecko are made from the Next.js BFF layer using the `x-cg-pr
 - BFF filtering logic: Filter the `tokens` array by `network === "solana"` to display the variants tradable directly on Solana.
 
 **`GET /api/v3/rwas/{id}/tickers`** (Redis TTL: 60s, requires Basic+ plan)
+
 - Purpose: Compare liquidity and slippage between Solana DEXs and centralized exchanges (CEX).
 - Parameters: `include_exchange_logo=true`, `depth=true` (returns `cost_to_move_up_usd` and `cost_to_move_down_usd` at a 2% band), `order=volume_desc`.
 
 **`GET /api/v3/rwas/{id}/market_chart`** (Redis TTL: 60s for `days=1`, 900s for `days > 1`, requires Basic+ plan)
+
 - Purpose: Chart historical price compared with the US session price (stock data archived from 01/07/2025).
 - Parameters: `vs_currency=usd`, `days=1` (returns 5-minute resolution) or `days=7` / `30` (returns hourly resolution).
 
 ### 3.2. CoinGecko Onchain (GeckoTerminal) & Solana Wallets Endpoints
 
-| Endpoint | Minimum plan | Redis TTL | Technical Constraints & Error Handling |
-|---|---|---|---|
-| `GET /api/v3/onchain/simple/networks/solana/token_price/{addresses}` | Demo+ | 15s | Pass up to 30 mint addresses separated by commas; include `include_total_reserve_in_usd=true` to aggregate total Solana DEX liquidity. |
-| `GET /api/v3/onchain/networks/solana/tokens/{address}/info` | Demo+ | 300s | Check the `gt_score` reliability score, `mint_authority` and `freeze_authority` status, and the `is_honeypot` warning flag. |
-| `GET /api/v3/onchain/networks/solana/tokens/{address}/top_holders` | Analyst+ | 600s | On Solana, a maximum of 40 top holders is returned (versus 50 on EVM); display the `wallet_tag` label (e.g. `Liquidity Pool`, `Issuer Treasury`). |
-| `GET /api/v3/onchain/wallets/{address}/balances` | Analyst+ | 30s | **HARD RULE:** `networks=solana` is mandatory. Never mix EVM networks in the same call, because the API returns HTTP 400 Bad Request. If `balance` returns `null` (for new tokens), use `balance_raw / 10^decimals`. |
-| `GET /api/v3/onchain/wallets/{address}/pnl` | Analyst+ | 60s | **HARD RULE:** `networks=solana` is mandatory. Returns `realized_pnl_usd`, `unrealized_pnl_usd` and the average cost basis per RWA token in the wallet. |
+| Endpoint                                                             | Minimum plan | Redis TTL | Technical Constraints & Error Handling                                                                                                                                                                               |
+| -------------------------------------------------------------------- | ------------ | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v3/onchain/simple/networks/solana/token_price/{addresses}` | Demo+        | 15s       | Pass up to 30 mint addresses separated by commas; include `include_total_reserve_in_usd=true` to aggregate total Solana DEX liquidity.                                                                               |
+| `GET /api/v3/onchain/networks/solana/tokens/{address}/info`          | Demo+        | 300s      | Check the `gt_score` reliability score, `mint_authority` and `freeze_authority` status, and the `is_honeypot` warning flag.                                                                                          |
+| `GET /api/v3/onchain/networks/solana/tokens/{address}/top_holders`   | Analyst+     | 600s      | On Solana, a maximum of 40 top holders is returned (versus 50 on EVM); display the `wallet_tag` label (e.g. `Liquidity Pool`, `Issuer Treasury`).                                                                    |
+| `GET /api/v3/onchain/wallets/{address}/balances`                     | Analyst+     | 30s       | **HARD RULE:** `networks=solana` is mandatory. Never mix EVM networks in the same call, because the API returns HTTP 400 Bad Request. If `balance` returns `null` (for new tokens), use `balance_raw / 10^decimals`. |
+| `GET /api/v3/onchain/wallets/{address}/pnl`                          | Analyst+     | 60s       | **HARD RULE:** `networks=solana` is mandatory. Returns `realized_pnl_usd`, `unrealized_pnl_usd` and the average cost basis per RWA token in the wallet.                                                              |
 
 **Mandatory Attribution Requirement:** Every UI component that displays onchain price data, pool charts or holder lists from the `/onchain/*` group must clearly show the GeckoTerminal logo and the text **"Powered by CoinGecko API"**.
 
@@ -287,6 +293,7 @@ export function enforceIssuerPairConstraints(params: SwapQuoteParams): SwapQuote
 ### 4.2. Two-Step Order Flow (`/order` → `/execute`) & Automatic Gasless Execution
 
 **Step 1 — Get quote & unsigned transaction (`GET https://api.jup.ag/swap/v2/order`):**
+
 - Cost: 1 credit per request.
 - Main parameters:
   - `inputMint`: Mint address of the asset being sold (e.g. USDC).
@@ -297,6 +304,7 @@ export function enforceIssuerPairConstraints(params: SwapQuoteParams): SwapQuote
 - Automatic gasless mechanism: When the `taker` wallet holds less than 0.01 SOL (for example, a newly created Privy wallet funded only with USDC), Jupiter Swap V2 automatically pays the network fee (`signatureFeePayer` differs from `taker`) and deducts a small portion from the swapped asset. The BFF checks `signatureFeePayer !== taker` to display the "0 SOL Gasless" badge in the UI.
 
 **Step 2 — Client-side signing & execution (`POST https://api.jup.ag/swap/v2/execute`):**
+
 - Cost: 0 credits (free).
 - The user signs the Base64 transaction from Step 1 through the Privy SDK (`signTransaction`) or the Solana Wallet Standard.
 - The client sends it to the BFF, and the BFF forwards it to `/swap/v2/execute`:
@@ -337,10 +345,12 @@ export async function OPTIONS() {
 ### 5.2. GET & POST Contract for the Quick-Buy Stock Card
 
 **`GET /api/actions/rwa/[assetId]?mint={MINT_ADDRESS}`:**
+
 - The BFF calls `inspectRwaMintSafety` before returning metadata. If the token is Pausable, it returns `disabled: true` with the reason message on the Blink card.
 - Returns quick-buy buttons in USDC ($25, $100, $500) and a custom amount input field (`amount`).
 
 **`POST /api/actions/rwa/[assetId]?mint={MINT_ADDRESS}&amount={USDC_AMOUNT}`:**
+
 - Receives `{ account: "<USER_PUBKEY>" }` from the Blink client.
 - Applies `enforceIssuerPairConstraints` (ensures the input is `SOLANA_USDC_MINT`).
 - Calls `GET https://api.jup.ag/swap/v2/order` with `taker = account` and returns an `ActionPostResponse` object containing the unsigned transaction, so the user's wallet can sign it directly in the social media feed.
