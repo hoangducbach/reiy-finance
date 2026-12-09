@@ -441,6 +441,73 @@ export interface ReferencePriceAdapter {
 
 ---
 
+## 8. Command Feed (Core Consumer Experience)
+
+Reiy's main screen is not a dashboard. It is a short feed of plain-language **commands** that the
+market keeps updating, for example _"Buy NVIDIA 0.8% below the NYSE close, through NVDAx —
+[Buy $20]"_. The user picks a command, confirms a prefilled order and signs. This follows the
+CoinGecko Long Tail Consumer Apps brief: a clear answer without jargon or ten-tab dashboards.
+
+### 8.1. Principles
+
+- **Deterministic rules, no AI.** Commands come from fixed rules over measured data. Every number
+  in a command's text comes from the same snapshot as its metrics; text is built from templates.
+- **Never auto-execute.** A command only prefills an order. Picking it re-checks the market
+  (`prepare`), and the user confirms and signs.
+- **Push, not polling.** The BFF recomputes commands when prices or mint safety change and pushes
+  them over SSE (`/api/stream/commands`).
+- **Stable on screen.** Hysteresis (enter and exit thresholds differ) and a minimum display time
+  stop commands from flickering.
+- **Honest labels.** The reference is the NYSE previous close (`priceKind: 'eod_close'`), always
+  named with its date. Every command shows how fresh it is.
+- **Blocked tokens are never a buy.** A token the Token2022SafetyGuard blocks only appears as a
+  safety alert.
+
+### 8.2. Universe
+
+- The watchlist is the top 20 stocks/ETFs by tokenized market cap from `/rwas/markets` that have at
+  least one Solana token (`platforms.solana`), refreshed with the screener cache (60 s).
+- For each asset: every Solana token (`/rwas/{id}`), its onchain price and DEX reserve
+  (`/onchain/simple/.../token_price` with `include_total_reserve_in_usd`, live updates from the
+  CoinGecko WebSocket), its safety report, and the asset's NYSE previous close (Marketstack, one
+  batched request for the watchlist).
+
+### 8.3. Command types (MVP)
+
+| Type                    | Trigger                                                                                                                                                    | Text template                                                                                                                   | Action                              |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `buy_below_reference`   | Best tradable token of an asset is at least **0.8% below** the NYSE previous close; leaves when the discount falls under **0.5%**. Token reserve ≥ $25,000 | "Buy {name} {pct}% below the NYSE close of {date}, through {token}"                                                             | `buy` with a suggested amount ($20) |
+| `off_hours_gap`         | NYSE session is `PRE_MARKET`, `AFTER_HOURS` or `CLOSED` and the best token is **≥ 1.5%** away from the previous close (either way); leaves under 1.0%      | "{name} trades {pct}% {above/below} its last NYSE close while the market is closed"                                             | `view`                              |
+| `safety_alert`          | A watchlist token's safety report has `canTrade: false` (paused mint or multiplier window)                                                                 | "{token} is paused by its issuer — trading is blocked" / "{token} is changing its share multiplier — trading resumes at {time}" | `view` (explains why)               |
+| `take_profit` (stretch) | With a connected wallet: unrealized PnL of a held RWA token ≥ 5%                                                                                           | "You are up {pct}% on {name} — sell half?"                                                                                      | `sell` 50%                          |
+
+Premium: `premiumPct = tokenPriceUsd / referenceCloseUsd − 1`, where the token price is CoinGecko's
+onchain USD price of one displayed token. Whether CoinGecko's price already reflects the Scaled
+UI multiplier must be confirmed live before demo; until then the multiplier is shown next to the
+premium.
+
+Ranking: `safety_alert` for tokens the wallet holds first; then by `|premiumPct| ×
+log10(reserveUsd)`. The feed shows at most 5 commands. A command stays at least 10 s once shown.
+Command ids are deterministic (`{type}:{assetId}:{mint}`), so updates replace rather than add.
+
+### 8.4. Picking a command (`prepare`)
+
+`POST /api/commands/prepare` re-evaluates the command against fresh data:
+
+1. If the trigger no longer holds or the token became blocked → `409 COMMAND_STALE` with the
+   current state, and the UI explains what changed.
+2. Otherwise it quotes the asset's top two Solana tokens with Jupiter for the same USDC amount, in
+   parallel, picks the one that yields the most shares after fees (normalised by each token's
+   active multiplier), runs the safety guard on it, and returns the order like
+   `POST /api/swap/quote` plus `chosen`, `alternatives` and a templated `explanation`.
+3. The client signs and executes through `POST /api/swap/execute` as usual.
+
+### 8.5. Out of scope for the hackathon
+
+Yield on idle cash through tokenized T-bills (USDY) and borrowing USDC against tokenized stocks
+(Kamino) stay on the roadmap slide: both need new protocol integrations and add risk the demo
+cannot cover in time.
+
 ## 7. Environment Variables
 
 ```bash

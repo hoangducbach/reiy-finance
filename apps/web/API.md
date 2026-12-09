@@ -16,10 +16,12 @@ frontend.
   | 409    | `TRADE_BLOCKED`       | Token2022SafetyGuard blocked the trade (`details.blockReason`)      |
   | 422    | `ORDER_NOT_BUILDABLE` | Jupiter quoted but returned no transaction (`details.reason`, code) |
   | 451    | `GEO_BLOCKED`         | Swap or Actions request from the United States                      |
-  | 429    | `RATE_LIMITED`        | An upstream API rate-limited us                                     |
-  | 502    | `UPSTREAM_ERROR`      | An upstream API failed                                              |
-  | 500    | `CONFIG_ERROR`        | Server env is invalid (message stays generic)                       |
-  | 500    | `INTERNAL_ERROR`      | Anything else (message stays generic)                               |
+
+| 409 | `COMMAND_STALE` | A picked command no longer holds (`details.reason`, `details.current`) |
+| 429 | `RATE_LIMITED` | An upstream API rate-limited us |
+| 502 | `UPSTREAM_ERROR` | An upstream API failed |
+| 500 | `CONFIG_ERROR` | Server env is invalid (message stays generic) |
+| 500 | `INTERNAL_ERROR` | Anything else (message stays generic) |
 
 - Handlers live in `src/server/handlers/*` as functions of `(request, params, deps)` and are unit
   tested with fake deps. `src/app/**/route.ts` files only wire them to `getServerDeps()` through
@@ -227,3 +229,49 @@ flips are pushed on time. A report is only pushed when it differs from the previ
 - Proxies must not buffer `text/event-stream` (`X-Accel-Buffering: no` covers nginx).
 - `COINGECKO_WS_URL` (default `wss://stream.coingecko.com/v1`) and `SOLANA_WS_URL` (default:
   derived from `SOLANA_RPC_URL` by web3.js) override the upstream WebSocket endpoints.
+
+## Commands (Command Feed)
+
+Spec: `packages/docs/technical-specification.md` §8.
+
+`GET /api/stream/commands[?wallet=<address>]` (SSE). Events:
+
+- `snapshot`: `{ commands: Command[], attribution: "Powered by CoinGecko API" }`, first event.
+- `upsert`: `{ command: Command }`, a new or changed command (same `id` replaces).
+- `remove`: `{ id: string, reason: string }`.
+- Same headers, heartbeats and `retry` hint as the other streams.
+
+```ts
+interface Command {
+  id: string; // `${type}:${assetId}:${mint}`
+  type: 'buy_below_reference' | 'off_hours_gap' | 'safety_alert' | 'take_profit';
+  assetId: string; // CoinGecko RWA id, e.g. "nvidia"
+  assetName: string;
+  token: { mint: string; symbol: string; issuerId: string | null };
+  title: string; // plain-language sentence built from a template
+  action: { kind: 'buy' | 'sell' | 'view'; suggestedAmountUsd?: string };
+  metrics: {
+    priceUsd: number | null;
+    referenceCloseUsd: number | null;
+    referenceDate: string | null; // YYYY-MM-DD of the NYSE close
+    premiumPct: number | null;
+    reserveUsd: number | null;
+    session: 'REGULAR' | 'PRE_MARKET' | 'AFTER_HOURS' | 'CLOSED';
+  };
+  severity: 'info' | 'opportunity' | 'warning';
+  updatedAt: string; // ISO
+}
+```
+
+`POST /api/commands/prepare`
+
+```json
+{ "commandId": "buy_below_reference:nvidia:Xsc9…", "amount": "20", "taker": "<wallet>" }
+```
+
+- `200`: the `POST /api/swap/quote` body plus `chosen` (mint, issuer, shares out),
+  `alternatives` (other quoted tokens with shares out, or the reason they were skipped) and
+  `explanation` (templated sentence).
+- `409 COMMAND_STALE`: the trigger no longer holds or the token is blocked;
+  `details: { reason, current: Command | null }`.
+- Same `400`/`409 TRADE_BLOCKED`/`422`/`451` rules as `POST /api/swap/quote`; geofenced like swap.
