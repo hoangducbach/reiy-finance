@@ -1,0 +1,322 @@
+import { describe, expect, it } from 'vitest';
+import type { ServerEnv } from './server-config.js';
+import {
+  COINGECKO_DEMO_BASE_URL,
+  COINGECKO_PRO_BASE_URL,
+  ConfigError,
+  JUPITER_DEFAULT_BASE_URL,
+  loadServerConfig,
+} from './server-config.js';
+
+// Fake test values, chosen so a leak into an error message is easy to detect.
+const SECRETS = {
+  SOLANA_RPC_URL: 'https://rpc.example.com/?api-key=secret-rpc-key',
+  COINGECKO_PRO_API_KEY: 'secret-cg-pro',
+  COINGECKO_DEMO_API_KEY: 'secret-cg-demo',
+  JUPITER_API_KEY: 'secret-jup',
+  PRIVY_APP_SECRET: 'secret-privy',
+  UPSTASH_REDIS_REST_TOKEN: 'secret-upstash',
+  FINNHUB_API_KEY: 'secret-finnhub',
+  COMMERCIAL_TRADFI_API_KEY: 'secret-commercial',
+};
+
+const REFERRAL_ACCOUNT = 'So11111111111111111111111111111111111111112';
+
+function validEnv(overrides: ServerEnv = {}): ServerEnv {
+  return {
+    SOLANA_RPC_URL: SECRETS.SOLANA_RPC_URL,
+    NEXT_PUBLIC_SOLANA_CLUSTER: 'mainnet-beta',
+    COINGECKO_PRO_API_KEY: SECRETS.COINGECKO_PRO_API_KEY,
+    JUPITER_API_KEY: SECRETS.JUPITER_API_KEY,
+    FINNHUB_API_KEY: SECRETS.FINNHUB_API_KEY,
+    USE_COMMERCIAL_TRADFI_FEED: 'false',
+    ...overrides,
+  };
+}
+
+function loadError(env: ServerEnv): ConfigError {
+  try {
+    loadServerConfig(env);
+  } catch (error) {
+    if (error instanceof ConfigError) return error;
+    throw error;
+  }
+  throw new Error('Expected loadServerConfig to throw');
+}
+
+describe('loadServerConfig', () => {
+  it('loads a full valid config grouped by concern', () => {
+    const config = loadServerConfig(
+      validEnv({
+        NEXT_PUBLIC_SOLANA_CLUSTER: 'devnet',
+        COINGECKO_BASE_URL: 'https://cg.example.com/api/v3/',
+        JUPITER_BASE_URL: 'https://jup.example.com',
+        JUPITER_REFERRAL_ACCOUNT: REFERRAL_ACCOUNT,
+        JUPITER_REFERRAL_FEE_BPS: '100',
+        NEXT_PUBLIC_PRIVY_APP_ID: 'privy-app',
+        PRIVY_APP_SECRET: SECRETS.PRIVY_APP_SECRET,
+        UPSTASH_REDIS_REST_URL: 'https://redis.example.upstash.io',
+        UPSTASH_REDIS_REST_TOKEN: SECRETS.UPSTASH_REDIS_REST_TOKEN,
+        COMMERCIAL_TRADFI_API_KEY: SECRETS.COMMERCIAL_TRADFI_API_KEY,
+      }),
+    );
+
+    expect(config).toEqual({
+      solana: { rpcUrl: SECRETS.SOLANA_RPC_URL, cluster: 'devnet' },
+      coingecko: {
+        apiKey: SECRETS.COINGECKO_PRO_API_KEY,
+        keyType: 'pro',
+        baseUrl: 'https://cg.example.com/api/v3',
+      },
+      jupiter: {
+        apiKey: SECRETS.JUPITER_API_KEY,
+        baseUrl: 'https://jup.example.com',
+        referralAccount: REFERRAL_ACCOUNT,
+        referralFeeBps: 100,
+      },
+      privy: { appId: 'privy-app', appSecret: SECRETS.PRIVY_APP_SECRET },
+      upstash: {
+        url: 'https://redis.example.upstash.io',
+        token: SECRETS.UPSTASH_REDIS_REST_TOKEN,
+      },
+      tradfi: {
+        useCommercialFeed: false,
+        finnhubApiKey: SECRETS.FINNHUB_API_KEY,
+        commercialApiKey: SECRETS.COMMERCIAL_TRADFI_API_KEY,
+      },
+    });
+  });
+
+  it('applies defaults for optional variables', () => {
+    const config = loadServerConfig({
+      SOLANA_RPC_URL: SECRETS.SOLANA_RPC_URL,
+      COINGECKO_PRO_API_KEY: SECRETS.COINGECKO_PRO_API_KEY,
+      JUPITER_API_KEY: SECRETS.JUPITER_API_KEY,
+      FINNHUB_API_KEY: SECRETS.FINNHUB_API_KEY,
+    });
+
+    expect(config.solana.cluster).toBe('mainnet-beta');
+    expect(config.coingecko.baseUrl).toBe(COINGECKO_PRO_BASE_URL);
+    expect(config.jupiter).toEqual({
+      apiKey: SECRETS.JUPITER_API_KEY,
+      baseUrl: JUPITER_DEFAULT_BASE_URL,
+    });
+    expect(config.privy).toEqual({});
+    expect(config.upstash).toBeUndefined();
+    expect(config.tradfi).toEqual({
+      useCommercialFeed: false,
+      finnhubApiKey: SECRETS.FINNHUB_API_KEY,
+    });
+  });
+
+  it('treats empty and whitespace-only strings as unset', () => {
+    const config = loadServerConfig(
+      validEnv({
+        NEXT_PUBLIC_SOLANA_CLUSTER: '',
+        COINGECKO_BASE_URL: '  ',
+        JUPITER_BASE_URL: '',
+        JUPITER_REFERRAL_ACCOUNT: '',
+        NEXT_PUBLIC_PRIVY_APP_ID: '',
+        PRIVY_APP_SECRET: '',
+        UPSTASH_REDIS_REST_URL: '',
+        UPSTASH_REDIS_REST_TOKEN: '',
+        USE_COMMERCIAL_TRADFI_FEED: '',
+        COMMERCIAL_TRADFI_API_KEY: '',
+      }),
+    );
+
+    expect(config.solana.cluster).toBe('mainnet-beta');
+    expect(config.coingecko.baseUrl).toBe(COINGECKO_PRO_BASE_URL);
+    expect(config.jupiter.baseUrl).toBe(JUPITER_DEFAULT_BASE_URL);
+    expect(config.jupiter.referralAccount).toBeUndefined();
+    expect(config.privy).toEqual({});
+    expect(config.upstash).toBeUndefined();
+    expect(config.tradfi.useCommercialFeed).toBe(false);
+  });
+
+  it('returns a deeply frozen object', () => {
+    const config = loadServerConfig(validEnv());
+    expect(Object.isFrozen(config)).toBe(true);
+    expect(Object.isFrozen(config.solana)).toBe(true);
+    expect(Object.isFrozen(config.coingecko)).toBe(true);
+    expect(Object.isFrozen(config.tradfi)).toBe(true);
+  });
+
+  describe('coingecko', () => {
+    it('prefers the pro key over the demo key', () => {
+      const config = loadServerConfig(
+        validEnv({ COINGECKO_DEMO_API_KEY: SECRETS.COINGECKO_DEMO_API_KEY }),
+      );
+      expect(config.coingecko).toEqual({
+        apiKey: SECRETS.COINGECKO_PRO_API_KEY,
+        keyType: 'pro',
+        baseUrl: COINGECKO_PRO_BASE_URL,
+      });
+    });
+
+    it('falls back to the demo key and demo base URL', () => {
+      const config = loadServerConfig(
+        validEnv({
+          COINGECKO_PRO_API_KEY: '',
+          COINGECKO_DEMO_API_KEY: SECRETS.COINGECKO_DEMO_API_KEY,
+        }),
+      );
+      expect(config.coingecko).toEqual({
+        apiKey: SECRETS.COINGECKO_DEMO_API_KEY,
+        keyType: 'demo',
+        baseUrl: COINGECKO_DEMO_BASE_URL,
+      });
+    });
+
+    it('lets COINGECKO_BASE_URL override the default', () => {
+      const config = loadServerConfig(
+        validEnv({ COINGECKO_BASE_URL: 'https://proxy.example.com/cg' }),
+      );
+      expect(config.coingecko.baseUrl).toBe('https://proxy.example.com/cg');
+    });
+
+    it('requires at least one key', () => {
+      const error = loadError(validEnv({ COINGECKO_PRO_API_KEY: undefined }));
+      expect(error.message).toContain('COINGECKO_PRO_API_KEY or COINGECKO_DEMO_API_KEY');
+    });
+
+    it('rejects an invalid base URL', () => {
+      const error = loadError(validEnv({ COINGECKO_BASE_URL: 'not a url' }));
+      expect(error.issues.map((issue) => issue.variable)).toEqual(['COINGECKO_BASE_URL']);
+    });
+  });
+
+  describe('jupiter referral', () => {
+    it('ignores the fee when no referral account is set', () => {
+      const config = loadServerConfig(validEnv({ JUPITER_REFERRAL_FEE_BPS: '50' }));
+      expect(config.jupiter.referralFeeBps).toBeUndefined();
+    });
+
+    it.each(['50', '255'])('accepts fee %s bps', (fee) => {
+      const config = loadServerConfig(
+        validEnv({ JUPITER_REFERRAL_ACCOUNT: REFERRAL_ACCOUNT, JUPITER_REFERRAL_FEE_BPS: fee }),
+      );
+      expect(config.jupiter.referralFeeBps).toBe(Number(fee));
+    });
+
+    it.each(['49', '256', '100.5', '-60', 'abc', '1e2'])('rejects fee %s bps', (fee) => {
+      const error = loadError(
+        validEnv({ JUPITER_REFERRAL_ACCOUNT: REFERRAL_ACCOUNT, JUPITER_REFERRAL_FEE_BPS: fee }),
+      );
+      expect(error.issues.map((issue) => issue.variable)).toEqual(['JUPITER_REFERRAL_FEE_BPS']);
+    });
+
+    it('requires the fee when a referral account is set', () => {
+      const error = loadError(validEnv({ JUPITER_REFERRAL_ACCOUNT: REFERRAL_ACCOUNT }));
+      expect(error.issues.map((issue) => issue.variable)).toEqual(['JUPITER_REFERRAL_FEE_BPS']);
+    });
+
+    it('rejects a referral account that is not a base58 public key', () => {
+      const error = loadError(
+        validEnv({ JUPITER_REFERRAL_ACCOUNT: 'not-a-key!', JUPITER_REFERRAL_FEE_BPS: '50' }),
+      );
+      expect(error.issues.map((issue) => issue.variable)).toEqual(['JUPITER_REFERRAL_ACCOUNT']);
+    });
+  });
+
+  describe('upstash', () => {
+    it.each([
+      { UPSTASH_REDIS_REST_URL: 'https://redis.example.upstash.io' },
+      { UPSTASH_REDIS_REST_TOKEN: SECRETS.UPSTASH_REDIS_REST_TOKEN },
+    ])('is undefined when only one variable is set', (overrides) => {
+      expect(loadServerConfig(validEnv(overrides)).upstash).toBeUndefined();
+    });
+
+    it('rejects an invalid URL when both variables are set', () => {
+      const error = loadError(
+        validEnv({
+          UPSTASH_REDIS_REST_URL: 'redis.example.upstash.io',
+          UPSTASH_REDIS_REST_TOKEN: SECRETS.UPSTASH_REDIS_REST_TOKEN,
+        }),
+      );
+      expect(error.issues.map((issue) => issue.variable)).toEqual(['UPSTASH_REDIS_REST_URL']);
+    });
+  });
+
+  describe('tradfi', () => {
+    it('requires the commercial key and not Finnhub in commercial mode', () => {
+      const config = loadServerConfig(
+        validEnv({
+          USE_COMMERCIAL_TRADFI_FEED: 'true',
+          FINNHUB_API_KEY: '',
+          COMMERCIAL_TRADFI_API_KEY: SECRETS.COMMERCIAL_TRADFI_API_KEY,
+        }),
+      );
+      expect(config.tradfi).toEqual({
+        useCommercialFeed: true,
+        commercialApiKey: SECRETS.COMMERCIAL_TRADFI_API_KEY,
+      });
+    });
+
+    it('fails without the commercial key in commercial mode', () => {
+      const error = loadError(validEnv({ USE_COMMERCIAL_TRADFI_FEED: 'true' }));
+      expect(error.issues.map((issue) => issue.variable)).toEqual(['COMMERCIAL_TRADFI_API_KEY']);
+    });
+
+    it('fails without the Finnhub key in MVP mode', () => {
+      const error = loadError(validEnv({ FINNHUB_API_KEY: '' }));
+      expect(error.issues.map((issue) => issue.variable)).toEqual(['FINNHUB_API_KEY']);
+    });
+
+    it.each(['TRUE', 'False', '1', 'yes', ' true'])(
+      'rejects USE_COMMERCIAL_TRADFI_FEED=%s',
+      (value) => {
+        const error = loadError(validEnv({ USE_COMMERCIAL_TRADFI_FEED: value }));
+        expect(error.issues.map((issue) => issue.variable)).toContain('USE_COMMERCIAL_TRADFI_FEED');
+      },
+    );
+  });
+
+  describe('failures', () => {
+    it('lists every missing variable in one error', () => {
+      const error = loadError({});
+      expect(error).toBeInstanceOf(Error);
+      expect(error.issues.map((issue) => issue.variable)).toEqual([
+        'SOLANA_RPC_URL',
+        'COINGECKO_PRO_API_KEY or COINGECKO_DEMO_API_KEY',
+        'JUPITER_API_KEY',
+        'FINNHUB_API_KEY',
+      ]);
+      for (const name of ['SOLANA_RPC_URL', 'JUPITER_API_KEY', 'FINNHUB_API_KEY']) {
+        expect(error.message).toContain(name);
+      }
+    });
+
+    it('rejects an RPC URL that is not http(s)', () => {
+      const error = loadError(validEnv({ SOLANA_RPC_URL: 'ftp://rpc.example.com' }));
+      expect(error.issues.map((issue) => issue.variable)).toEqual(['SOLANA_RPC_URL']);
+    });
+
+    it('rejects an unknown cluster', () => {
+      const error = loadError(validEnv({ NEXT_PUBLIC_SOLANA_CLUSTER: 'mainnet' }));
+      expect(error.issues.map((issue) => issue.variable)).toEqual(['NEXT_PUBLIC_SOLANA_CLUSTER']);
+    });
+
+    it('never includes variable values in the error message', () => {
+      const invalidSecrets = {
+        SOLANA_RPC_URL: 'secret-not-a-url',
+        COINGECKO_BASE_URL: 'secret-bad-cg-url',
+        JUPITER_BASE_URL: 'secret-bad-jup-url',
+        JUPITER_REFERRAL_ACCOUNT: 'secret-bad-account!',
+        JUPITER_REFERRAL_FEE_BPS: 'secret-bad-fee',
+        UPSTASH_REDIS_REST_URL: 'secret-bad-upstash-url',
+        USE_COMMERCIAL_TRADFI_FEED: 'secret-bad-bool',
+        NEXT_PUBLIC_SOLANA_CLUSTER: 'secret-bad-cluster',
+      };
+      const env = { ...SECRETS, ...invalidSecrets };
+      const error = loadError(env);
+
+      expect(error.issues).toHaveLength(Object.keys(invalidSecrets).length);
+      const output = `${error.message}\n${JSON.stringify(error.issues)}\n${String(error.stack)}`;
+      for (const value of Object.values(env)) {
+        if (value) expect(output).not.toContain(value);
+      }
+      expect(output).not.toContain('secret');
+    });
+  });
+});
