@@ -62,6 +62,8 @@ const xstockMint = key('xstock-mint');
 const pausedMint = key('paused-mint');
 const trader = key('wallet-trader');
 const emptyWallet = key('wallet-empty');
+/** Holds SOL for fees, so Jupiter (when JupiterZ is excluded) lets it pay its own way. */
+const solPayer = key('wallet-sol-payer');
 const gaslessSponsor = key('jupiter-gasless-sponsor');
 
 const mints: Record<string, MintSpec> = {
@@ -136,18 +138,18 @@ const holdings = [
 ] as const;
 
 /**
- * An unsigned v0 transaction shaped like a gasless Jupiter order: the sponsor pays the fee
- * (first signer) and the trader signs as the second signer. One Memo instruction keeps it
- * small; @solana/actions requires at least one instruction.
+ * An unsigned v0 transaction shaped like a Jupiter order for `taker`. One Memo instruction keeps
+ * it small; @solana/actions requires at least one instruction. With `feePayer` set (gasless), the
+ * fee payer is the first signer and the taker the second; without it, the taker is the only one.
  */
-function buildSwapTransaction(): string {
+function buildSwapTransaction(taker: PublicKey, feePayer?: PublicKey): string {
   const message = new TransactionMessage({
-    payerKey: gaslessSponsor,
+    payerKey: feePayer ?? taker,
     recentBlockhash: key('recent-blockhash').toBase58(),
     instructions: [
       new TransactionInstruction({
         programId: MEMO_PROGRAM_ID,
-        keys: [{ pubkey: trader, isSigner: true, isWritable: false }],
+        keys: [{ pubkey: taker, isSigner: true, isWritable: false }],
         data: Buffer.from('reiy-e2e-swap', 'utf8'),
       }),
     ],
@@ -181,6 +183,7 @@ const fixtures = {
   wallets: {
     trader: trader.toBase58(),
     empty: emptyWallet.toBase58(),
+    solPayer: solPayer.toBase58(),
     gaslessSponsor: gaslessSponsor.toBase58(),
   },
   tokenAccounts: holdings.map(({ mint, amount }) => {
@@ -201,7 +204,10 @@ const fixtures = {
   }),
   /** Not a token mint and not an account: getAccountInfo returns null for it. */
   unknownMint: key('unknown-mint').toBase58(),
-  swapTransactionBase64: buildSwapTransaction(),
+  /** Gasless order for the trader: two required signers (sponsor, then trader). */
+  swapTransactionBase64: buildSwapTransaction(trader, gaslessSponsor),
+  /** Order the SOL payer pays for itself: one required signer (the SOL payer). */
+  selfPaidSwapTransactionBase64: buildSwapTransaction(solPayer),
   /** Signature the mock /execute returns on success (64 deterministic bytes, base58). */
   executeSignature: getBase58Decoder().decode(
     Buffer.concat([seed('signature-a'), seed('signature-b')]),

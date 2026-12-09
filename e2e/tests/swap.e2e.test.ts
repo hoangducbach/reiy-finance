@@ -38,6 +38,8 @@ async function orderCalls(since: number): Promise<RecordedRequest[]> {
 function expectAutomaticModeOrder(call: RecordedRequest | undefined): void {
   expect(call).toBeDefined();
   for (const name of FORBIDDEN_ORDER_PARAMS) expect(call!.query).not.toHaveProperty(name);
+  // The in-app flow goes through /execute, which adds co-signers, so every router may compete.
+  expect(call!.query).not.toHaveProperty('excludeRouters');
   expect(call!.headers['x-api-key']).toBe(DUMMY_SECRETS.jupiter);
 }
 

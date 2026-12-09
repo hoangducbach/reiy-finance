@@ -19,6 +19,7 @@ import {
   EMPTY_WALLET,
   GASLESS_SPONSOR,
   PAUSED_MINT,
+  SOL_PAYER,
   TRADER,
   TRADER_XSTOCK_RAW,
   UNKNOWN_MINT,
@@ -133,6 +134,28 @@ describe('mock Jupiter', () => {
     expect(tx.message.staticAccountKeys.map((key) => key.toBase58())).toEqual(
       expect.arrayContaining([GASLESS_SPONSOR, TRADER]),
     );
+  });
+
+  it('returns a one-signer transaction for the SOL payer when JupiterZ is excluded', async () => {
+    const params = { ...buy, taker: SOL_PAYER, amount: '25000000', excludeRouters: 'jupiterz' };
+    const body = await (await probe(orderUrl(params))).json();
+    expect(body).toMatchObject({ gasless: false, mode: 'manual', signatureFeePayer: SOL_PAYER });
+    const tx = VersionedTransaction.deserialize(Buffer.from(body.transaction, 'base64'));
+    expect(tx.message.header.numRequiredSignatures).toBe(1);
+    expect(tx.message.staticAccountKeys[0]?.toBase58()).toBe(SOL_PAYER);
+  });
+
+  it('keeps the gasless two-signer transaction for a USDC-only taker', async () => {
+    const params = { ...buy, amount: '25000000', excludeRouters: 'jupiterz' };
+    const body = await (await probe(orderUrl(params))).json();
+    expect(body).toMatchObject({ gasless: true, signatureFeePayer: GASLESS_SPONSOR });
+    const tx = VersionedTransaction.deserialize(Buffer.from(body.transaction, 'base64'));
+    expect(tx.message.header.numRequiredSignatures).toBe(2);
+  });
+
+  it.each(['raydium', 'jupiterz,', 'JupiterZ'])('rejects excludeRouters=%s', async (value) => {
+    const response = await probe(orderUrl({ ...buy, amount: '25000000', excludeRouters: value }));
+    expect(response.status).toBe(400);
   });
 
   it('returns no transaction and errorCode 3 below 10 USDC', async () => {

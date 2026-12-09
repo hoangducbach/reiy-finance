@@ -5,6 +5,7 @@ import { bff, mock } from '../support/client';
 import {
   PAUSED_MINT,
   RWA,
+  SOL_PAYER,
   TRADER,
   UNKNOWN_MINT,
   USDC_MINT,
@@ -47,7 +48,7 @@ function postAction(
   country?: string,
   assetId: string = RWA.xstock,
 ) {
-  return bff<{ type: string; transaction: string; message: string }>(
+  return bff<{ type: string; transaction?: string; externalLink?: string; message: string }>(
     `/api/actions/rwa/${assetId}${query}`,
     { method: 'POST', body, country },
   );
@@ -166,28 +167,60 @@ describe('GET /api/actions/rwa/{assetId}', () => {
 });
 
 describe('POST /api/actions/rwa/{assetId}', () => {
-  it('returns the unsigned Jupiter buy transaction for the account', async () => {
+  it('returns a transaction the account alone signs when it pays its own fees', async () => {
     const since = await mock.mark();
-    const response = await postAction(`?mint=${XSTOCK_MINT}&amount=25`);
+    const response = await postAction(`?mint=${XSTOCK_MINT}&amount=25`, { account: SOL_PAYER });
 
     expect(response.status, response.text).toBe(200);
     expectActionsHeaders(response);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.body).toEqual({
       type: 'transaction',
-      transaction: solana.swapTransactionBase64,
+      transaction: solana.selfPaidSwapTransactionBase64,
       message: expect.any(String),
     });
-    expect(() =>
-      VersionedTransaction.deserialize(Buffer.from(response.body.transaction, 'base64')),
-    ).not.toThrow();
+    const tx = VersionedTransaction.deserialize(Buffer.from(response.body.transaction!, 'base64'));
+    expect(tx.message.header.numRequiredSignatures).toBe(1);
+    expect(tx.message.staticAccountKeys[0]?.toBase58()).toBe(SOL_PAYER);
 
     const [order] = await orderCalls(since);
     expect(order?.query).toEqual({
       inputMint: USDC_MINT,
       outputMint: XSTOCK_MINT,
       amount: '25000000',
+      taker: SOL_PAYER,
+      excludeRouters: 'jupiterz',
+    });
+  });
+
+  it('links to the app for a gasless order the wallet cannot send alone', async () => {
+    const since = await mock.mark();
+    const response = await postAction(`?mint=${XSTOCK_MINT}&amount=25.50`);
+
+    expect(response.status, response.text).toBe(200);
+    expectActionsHeaders(response);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.body).toEqual({
+      type: 'external-link',
+      externalLink: expect.any(String),
+      message: 'This order is gas-free and must be completed in Reiy.',
+    });
+    const link = new URL(response.body.externalLink!);
+    expect(link.pathname).toBe('/');
+    expect(Object.fromEntries(link.searchParams)).toEqual({
+      buy: RWA.xstock,
+      mint: XSTOCK_MINT,
+      amount: '25.5',
+    });
+
+    // The mock answers the trader (USDC only) with the two-signer gasless transaction.
+    const [order] = await orderCalls(since);
+    expect(order?.query).toEqual({
+      inputMint: USDC_MINT,
+      outputMint: XSTOCK_MINT,
+      amount: '25500000',
       taker: TRADER,
+      excludeRouters: 'jupiterz',
     });
   });
 

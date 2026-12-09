@@ -11,6 +11,21 @@ const FAIL_PREFIX = catalog.jupiter.failingRequestIdPrefix;
 /** Params that switch Jupiter out of automatic (gasless) mode: decision A forbids them. */
 const FORBIDDEN_ORDER_PARAMS = ['referralAccount', 'referralFee', 'slippageBps'];
 
+/** Router names `excludeRouters` accepts (openapi-spec/swap/v2/swap.yaml in jup-ag/docs). */
+const ROUTERS = ['metis', 'jupiterz', 'dflow', 'okx'];
+
+/** Parses the comma-separated `excludeRouters` param; unknown names are a 400. */
+function parseExcludedRouters(searchParams) {
+  const value = searchParams.get('excludeRouters');
+  if (value === null) return [];
+  const routers = value.split(',');
+  const unknown = routers.filter((router) => !ROUTERS.includes(router));
+  if (unknown.length > 0) {
+    throw new HttpError(400, { error: `unknown excludeRouters: ${unknown.join(', ')}` });
+  }
+  return routers;
+}
+
 /** USD price and decimals per mint, used to make in/out amounts plausible. */
 const tokens = {
   [USDC_MINT]: { decimals: 6, priceUsd: 1 },
@@ -58,12 +73,13 @@ function handleOrder(searchParams) {
   if (taker !== null && !isBase58Address(taker)) {
     throw new HttpError(400, { error: 'taker must be a valid address' });
   }
+  const excludedRouters = parseExcludedRouters(searchParams);
 
   orderCounter += 1;
   const rawAmount = BigInt(amount);
   const outAmount = quoteOut(inputMint, outputMint, rawAmount);
   const common = {
-    mode: 'ultra',
+    mode: excludedRouters.length > 0 ? 'manual' : 'ultra',
     inputMint,
     outputMint,
     inAmount: amount,
@@ -94,6 +110,28 @@ function handleOrder(searchParams) {
     totalTime: 42,
   };
 
+  // The SOL payer holds SOL, so automatic gasless does not fire. With JupiterZ excluded no market
+  // maker co-signs either: Metis builds a transaction the taker alone signs and pays for.
+  if (taker === solana.wallets.solPayer && excludedRouters.includes('jupiterz')) {
+    return {
+      status: 200,
+      body: {
+        ...common,
+        transaction: solana.selfPaidSwapTransactionBase64,
+        transactionVersion: 0,
+        lastValidBlockHeight: '312345678',
+        gasless: false,
+        signatureFeePayer: taker,
+        signatureFeeLamports: 5000,
+        prioritizationFeePayer: taker,
+        prioritizationFeeLamports: 10_000,
+        rentFeePayer: taker,
+        rentFeeLamports: 2_039_280,
+        referralAccount: null,
+      },
+    };
+  }
+
   // Below the gasless minimum for a USDC-only taker: quoted, but no transaction.
   if (taker !== null && inputMint === USDC_MINT && rawAmount < GASLESS_MINIMUM_RAW) {
     return {
@@ -108,6 +146,7 @@ function handleOrder(searchParams) {
     };
   }
 
+  // Every other taker is treated as USDC-only: automatic gasless, sponsor co-signs at /execute.
   return {
     status: 200,
     body: {

@@ -12,6 +12,8 @@ export const UNKNOWN_MINT = solana.unknownMint;
 
 export const TRADER = solana.wallets.trader;
 export const EMPTY_WALLET = solana.wallets.empty;
+/** Holds SOL: with JupiterZ excluded, the mock builds an order it alone signs and pays for. */
+export const SOL_PAYER = solana.wallets.solPayer;
 export const GASLESS_SPONSOR = solana.wallets.gaslessSponsor;
 
 /** Raw xStock balance of the trader's associated token account. */
