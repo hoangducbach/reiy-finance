@@ -11,6 +11,7 @@ import type {
   RwaDetail,
   RwaDetailParams,
   RwaIssuer,
+  RwaIssuerListItem,
   RwaListItem,
   RwaListParams,
   RwaMarketChart,
@@ -46,6 +47,8 @@ export const COINGECKO_TTL = {
   rwaMarketChartIntraday: 60,
   /** market_chart with `days > 1` or `max`. */
   rwaMarketChart: 900,
+  /** Not in the spec; the issuer catalog changes rarely, like /rwas/list. */
+  rwaIssuersList: 900,
   /** Not in the spec; issuer aggregates change slowly. */
   rwaIssuer: 300,
   tokenPrice: 15,
@@ -82,6 +85,7 @@ export interface CoinGeckoClient {
   rwaDetail(id: string, params?: RwaDetailParams): Promise<RwaDetail>;
   rwaTickers(id: string, params?: RwaTickersParams): Promise<RwaTickersResponse>;
   rwaMarketChart(id: string, params: RwaMarketChartParams): Promise<RwaMarketChart>;
+  rwaIssuersList(): Promise<RwaIssuerListItem[]>;
   rwaIssuer(id: string): Promise<RwaIssuer>;
   onchainTokenPrices(addresses: readonly string[]): Promise<OnchainTokenPrices>;
   onchainTokenInfo(address: string): Promise<OnchainTokenInfoResponse>;
@@ -263,6 +267,10 @@ export function createCoinGeckoClient(options: CoinGeckoClientOptions): CoinGeck
       }
       const query = pick(params, ['days', 'interval', 'precision']);
       return cached(`${rwaPath(id)}/market_chart`, query, marketChartTtl(days));
+    },
+
+    async rwaIssuersList() {
+      return cached('/rwas/issuers/list', {}, COINGECKO_TTL.rwaIssuersList);
     },
 
     async rwaIssuer(id) {

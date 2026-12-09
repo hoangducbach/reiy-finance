@@ -219,6 +219,15 @@ describe('RWA endpoints', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('rwaIssuersList calls /rwas/issuers/list with the list TTL', async () => {
+    const { client, call, cache } = setup(() => jsonResponse([{ id: 'xstocks', name: 'xStocks' }]));
+    const issuers = await client.rwaIssuersList();
+    expect(call().url.pathname).toBe('/api/v3/rwas/issuers/list');
+    expect(call().url.search).toBe('');
+    expect(issuers).toEqual([{ id: 'xstocks', name: 'xStocks' }]);
+    expect(cache.ttlOf('cg:/rwas/issuers/list')).toBe(COINGECKO_TTL.rwaIssuersList);
+  });
+
   it('rwaIssuer calls /rwas/issuers/{id}', async () => {
     const { client, call } = setup(() => jsonResponse({ id: 'xstocks' }));
     await client.rwaIssuer('xstocks');
