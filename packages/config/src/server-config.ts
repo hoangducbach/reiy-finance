@@ -14,7 +14,8 @@ export interface ServerConfig {
     readonly baseUrl: string;
   };
   readonly jupiter: {
-    readonly apiKey: string;
+    /** Optional: Jupiter serves keyless requests at a lower rate limit. */
+    readonly apiKey?: string;
     readonly baseUrl: string;
     readonly referralAccount?: string;
     readonly referralFeeBps?: number;
@@ -31,6 +32,7 @@ export interface ServerConfig {
   readonly tradfi: {
     readonly useCommercialFeed: boolean;
     readonly finnhubApiKey?: string;
+    readonly finnhubBaseUrl: string;
     readonly commercialApiKey?: string;
   };
 }
@@ -39,7 +41,8 @@ export type ServerEnv = Record<string, string | undefined>;
 
 export const COINGECKO_PRO_BASE_URL = 'https://pro-api.coingecko.com/api/v3';
 export const COINGECKO_DEMO_BASE_URL = 'https://api.coingecko.com/api/v3';
-export const JUPITER_DEFAULT_BASE_URL = 'https://api.jup.ag';
+export const JUPITER_DEFAULT_BASE_URL = 'https://api.jup.ag/swap/v2';
+export const FINNHUB_DEFAULT_BASE_URL = 'https://finnhub.io/api/v1';
 export const JUPITER_REFERRAL_FEE_BPS_MIN = 50;
 export const JUPITER_REFERRAL_FEE_BPS_MAX = 255;
 
@@ -138,7 +141,7 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
       : COINGECKO_DEMO_BASE_URL;
 
   // Jupiter
-  const jupiterApiKey = readRequired('JUPITER_API_KEY');
+  const jupiterApiKey = read('JUPITER_API_KEY');
   const jupiterBaseUrlRaw = read('JUPITER_BASE_URL');
   const jupiterBaseUrl = jupiterBaseUrlRaw
     ? parse('JUPITER_BASE_URL', httpUrl, jupiterBaseUrlRaw, 'must be an http(s) URL')
@@ -196,6 +199,10 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
   const finnhubApiKey = useCommercialFeed
     ? read('FINNHUB_API_KEY')
     : readRequired('FINNHUB_API_KEY');
+  const finnhubBaseUrlRaw = read('FINNHUB_BASE_URL');
+  const finnhubBaseUrl = finnhubBaseUrlRaw
+    ? parse('FINNHUB_BASE_URL', httpUrl, finnhubBaseUrlRaw, 'must be an http(s) URL')
+    : FINNHUB_DEFAULT_BASE_URL;
   const commercialApiKey = useCommercialFeed
     ? readRequired('COMMERCIAL_TRADFI_API_KEY')
     : read('COMMERCIAL_TRADFI_API_KEY');
@@ -206,8 +213,8 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
     !cluster ||
     !coingeckoApiKey ||
     !coingeckoBaseUrl ||
-    !jupiterApiKey ||
-    !jupiterBaseUrl
+    !jupiterBaseUrl ||
+    !finnhubBaseUrl
   ) {
     throw new ConfigError(issues);
   }
@@ -220,7 +227,7 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
       baseUrl: stripTrailingSlash(coingeckoBaseUrl),
     },
     jupiter: {
-      apiKey: jupiterApiKey,
+      ...(jupiterApiKey !== undefined && { apiKey: jupiterApiKey }),
       baseUrl: stripTrailingSlash(jupiterBaseUrl),
       ...(referralAccount !== undefined && {
         referralAccount,
@@ -236,6 +243,7 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
     tradfi: {
       useCommercialFeed,
       ...(finnhubApiKey !== undefined && { finnhubApiKey }),
+      finnhubBaseUrl: stripTrailingSlash(finnhubBaseUrl),
       ...(commercialApiKey !== undefined && { commercialApiKey }),
     },
   };

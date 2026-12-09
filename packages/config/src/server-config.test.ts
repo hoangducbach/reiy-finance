@@ -4,6 +4,7 @@ import {
   COINGECKO_DEMO_BASE_URL,
   COINGECKO_PRO_BASE_URL,
   ConfigError,
+  FINNHUB_DEFAULT_BASE_URL,
   JUPITER_DEFAULT_BASE_URL,
   loadServerConfig,
 } from './server-config.js';
@@ -58,6 +59,7 @@ describe('loadServerConfig', () => {
         UPSTASH_REDIS_REST_URL: 'https://redis.example.upstash.io',
         UPSTASH_REDIS_REST_TOKEN: SECRETS.UPSTASH_REDIS_REST_TOKEN,
         COMMERCIAL_TRADFI_API_KEY: SECRETS.COMMERCIAL_TRADFI_API_KEY,
+        FINNHUB_BASE_URL: 'https://finnhub.example.com/api/v1/',
       }),
     );
 
@@ -82,6 +84,7 @@ describe('loadServerConfig', () => {
       tradfi: {
         useCommercialFeed: false,
         finnhubApiKey: SECRETS.FINNHUB_API_KEY,
+        finnhubBaseUrl: 'https://finnhub.example.com/api/v1',
         commercialApiKey: SECRETS.COMMERCIAL_TRADFI_API_KEY,
       },
     });
@@ -106,7 +109,19 @@ describe('loadServerConfig', () => {
     expect(config.tradfi).toEqual({
       useCommercialFeed: false,
       finnhubApiKey: SECRETS.FINNHUB_API_KEY,
+      finnhubBaseUrl: FINNHUB_DEFAULT_BASE_URL,
     });
+  });
+
+  it('accepts a missing JUPITER_API_KEY for keyless Jupiter access', () => {
+    const config = loadServerConfig(validEnv({ JUPITER_API_KEY: '' }));
+    expect(config.jupiter).toEqual({ baseUrl: JUPITER_DEFAULT_BASE_URL });
+    expect('apiKey' in config.jupiter).toBe(false);
+  });
+
+  it('rejects a FINNHUB_BASE_URL that is not http(s)', () => {
+    const error = loadError(validEnv({ FINNHUB_BASE_URL: 'ftp://finnhub.example.com' }));
+    expect(error.issues.map((issue) => issue.variable)).toEqual(['FINNHUB_BASE_URL']);
   });
 
   it('treats empty and whitespace-only strings as unset', () => {
@@ -249,6 +264,7 @@ describe('loadServerConfig', () => {
       );
       expect(config.tradfi).toEqual({
         useCommercialFeed: true,
+        finnhubBaseUrl: FINNHUB_DEFAULT_BASE_URL,
         commercialApiKey: SECRETS.COMMERCIAL_TRADFI_API_KEY,
       });
     });
@@ -279,10 +295,9 @@ describe('loadServerConfig', () => {
       expect(error.issues.map((issue) => issue.variable)).toEqual([
         'SOLANA_RPC_URL',
         'COINGECKO_PRO_API_KEY or COINGECKO_DEMO_API_KEY',
-        'JUPITER_API_KEY',
         'FINNHUB_API_KEY',
       ]);
-      for (const name of ['SOLANA_RPC_URL', 'JUPITER_API_KEY', 'FINNHUB_API_KEY']) {
+      for (const name of ['SOLANA_RPC_URL', 'FINNHUB_API_KEY']) {
         expect(error.message).toContain(name);
       }
     });
