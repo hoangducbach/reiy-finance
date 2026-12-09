@@ -66,3 +66,49 @@ export function classifyMarketSession(at: Date): MarketSessionState {
   if (minuteOfDay < afterHoursClose) return 'AFTER_HOURS';
   return 'CLOSED';
 }
+
+/** ET minute of day after which the day's end-of-day bar is expected to be published. */
+const EOD_PUBLISH_MINUTE = AFTER_HOURS_CLOSE;
+const STEP_MS = 15 * 60 * 1000;
+/** Look at most this far ahead; long weekends plus a holiday fit easily. */
+const MAX_LOOKAHEAD_MS = 7 * 24 * 60 * 60 * 1000;
+
+function isTradingDay(clock: EtWallClock): boolean {
+  return (
+    clock.weekday !== 'Sat' && clock.weekday !== 'Sun' && !NYSE_FULL_DAY_HOLIDAYS.has(clock.date)
+  );
+}
+
+/**
+ * The next instant after `at` when a new end-of-day bar is expected: 20:00 ET on the next NYSE
+ * trading day (today if it is a trading day before 20:00 ET). Walks forward in 15-minute steps so
+ * DST changes are handled by Intl instead of manual offsets; the result can be up to 15 minutes
+ * after the exact boundary, which is fine for cache expiry.
+ */
+export function nextEodPublishAt(at: Date): Date {
+  if (Number.isNaN(at.getTime())) throw new RangeError('Invalid date');
+  const start = Math.floor(at.getTime() / STEP_MS) * STEP_MS + STEP_MS;
+  for (let t = start; t - at.getTime() <= MAX_LOOKAHEAD_MS; t += STEP_MS) {
+    const clock = toEtWallClock(new Date(t));
+    if (!isTradingDay(clock) || clock.minuteOfDay < EOD_PUBLISH_MINUTE) continue;
+    // Only the step that crosses 20:00 ET counts; later steps of the same evening do not.
+    const previous = toEtWallClock(new Date(t - STEP_MS));
+    if (previous.date !== clock.date || previous.minuteOfDay < EOD_PUBLISH_MINUTE) {
+      return new Date(t);
+    }
+  }
+  throw new Error('No NYSE trading day found within 7 days');
+}
+
+/**
+ * The ET date (YYYY-MM-DD) of the latest trading day whose end-of-day bar should already be
+ * published at `at`. Used to tell a fresh EOD bar from a stale one.
+ */
+export function latestPublishedEodDate(at: Date): string {
+  if (Number.isNaN(at.getTime())) throw new RangeError('Invalid date');
+  for (let t = at.getTime(); at.getTime() - t <= MAX_LOOKAHEAD_MS; t -= STEP_MS) {
+    const clock = toEtWallClock(new Date(t));
+    if (isTradingDay(clock) && clock.minuteOfDay >= EOD_PUBLISH_MINUTE) return clock.date;
+  }
+  throw new Error('No NYSE trading day found within 7 days');
+}

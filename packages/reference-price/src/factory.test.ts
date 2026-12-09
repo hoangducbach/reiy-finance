@@ -42,10 +42,34 @@ describe('createReferencePriceAdapter', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it.each([undefined, '', '   '])('throws when FINNHUB_API_KEY is %j in MVP mode', (key) => {
+  it('prefers Marketstack over Finnhub when both keys are set', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      Response.json({ data: [{ symbol: 'AAPL', close: 100, date: '2026-01-09T00:00:00+0000' }] }),
+    );
+    const adapter = createReferencePriceAdapter({
+      useCommercialFeed: false,
+      marketstackApiKey: 'marketstack-key',
+      finnhubApiKey: 'finnhub-key',
+      cache,
+      fetch: fetchMock,
+      now: () => new Date('2026-01-12T15:00:00Z'),
+    });
+
+    const quote = await adapter.getQuote('AAPL');
+    expect(quote.sourceProvider).toBe('marketstack_eod');
+    expect(quote.priceKind).toBe('eod_close');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('api.marketstack.com/v2/eod/latest');
+  });
+
+  it.each([undefined, '', '   '])('throws when neither MVP key is set (Finnhub %j)', (key) => {
     expect(() =>
-      createReferencePriceAdapter({ useCommercialFeed: false, finnhubApiKey: key, cache }),
-    ).toThrow(/FINNHUB_API_KEY is required/);
+      createReferencePriceAdapter({
+        useCommercialFeed: false,
+        marketstackApiKey: ' ',
+        finnhubApiKey: key,
+        cache,
+      }),
+    ).toThrow(/MARKETSTACK_API_KEY or FINNHUB_API_KEY is required/);
   });
 
   it.each([undefined, '', '   '])(

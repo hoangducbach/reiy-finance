@@ -3,11 +3,16 @@ import type { ReferencePriceAdapter } from '@reiy/core';
 import type { CommercialProvider } from './commercial.js';
 import { createCommercialAdapter } from './commercial.js';
 import { createFinnhubAdapter } from './finnhub.js';
+import { createMarketstackAdapter } from './marketstack.js';
 
 export interface ReferencePriceAdapterOptions {
   /** USE_COMMERCIAL_TRADFI_FEED */
   useCommercialFeed: boolean;
-  /** FINNHUB_API_KEY, required when useCommercialFeed is false. */
+  /** MARKETSTACK_API_KEY. In MVP mode Marketstack wins over Finnhub when both keys are set. */
+  marketstackApiKey?: string;
+  /** MARKETSTACK_BASE_URL; defaults to Marketstack's v2 API. */
+  marketstackBaseUrl?: string;
+  /** FINNHUB_API_KEY, used in MVP mode when no Marketstack key is set. */
   finnhubApiKey?: string;
   /** FINNHUB_BASE_URL; defaults to Finnhub's public API. */
   finnhubBaseUrl?: string;
@@ -37,9 +42,21 @@ export function createReferencePriceAdapter(
       provider: options.commercialProvider,
     });
   }
+  const marketstackKey = options.marketstackApiKey?.trim();
+  if (marketstackKey) {
+    return createMarketstackAdapter({
+      apiKey: marketstackKey,
+      cache,
+      fetch,
+      now,
+      ...(options.marketstackBaseUrl !== undefined && { baseUrl: options.marketstackBaseUrl }),
+    });
+  }
   const apiKey = options.finnhubApiKey?.trim();
   if (!apiKey) {
-    throw new Error('FINNHUB_API_KEY is required when USE_COMMERCIAL_TRADFI_FEED=false');
+    throw new Error(
+      'MARKETSTACK_API_KEY or FINNHUB_API_KEY is required when USE_COMMERCIAL_TRADFI_FEED=false',
+    );
   }
   return createFinnhubAdapter({
     apiKey,

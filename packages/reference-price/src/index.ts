@@ -1,4 +1,9 @@
-export { classifyMarketSession, MARKET_TIME_ZONE } from './market-session.js';
+export {
+  classifyMarketSession,
+  latestPublishedEodDate,
+  MARKET_TIME_ZONE,
+  nextEodPublishAt,
+} from './market-session.js';
 export { NYSE_EARLY_CLOSES, NYSE_FULL_DAY_HOLIDAYS } from './nyse-calendar.js';
 export { InvalidSymbolError, normalizeSymbol, SymbolNotFoundError } from './symbol.js';
 export {
@@ -13,3 +18,12 @@ export { createCommercialAdapter } from './commercial.js';
 export type { CommercialAdapterOptions, CommercialProvider } from './commercial.js';
 export { createReferencePriceAdapter } from './factory.js';
 export type { ReferencePriceAdapterOptions } from './factory.js';
+export {
+  createMarketstackAdapter,
+  MARKETSTACK_BASE_URL,
+  MARKETSTACK_MAX_SYMBOLS_PER_REQUEST,
+  MARKETSTACK_STALE_RETRY_SECONDS,
+  marketstackEodCacheKey,
+  toMarketstackSymbol,
+} from './marketstack.js';
+export type { MarketstackAdapterOptions } from './marketstack.js';

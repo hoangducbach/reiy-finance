@@ -36,7 +36,14 @@ export interface SwapQuoteParams {
 
 export type MarketSessionState = 'REGULAR' | 'PRE_MARKET' | 'AFTER_HOURS' | 'CLOSED';
 
-export type ReferencePriceProvider = 'finnhub_mvp' | 'pyth_pro' | 'massive_stocks';
+export type ReferencePriceProvider =
+  'finnhub_mvp' | 'marketstack_eod' | 'pyth_pro' | 'massive_stocks';
+
+/**
+ * `last`: a live or delayed last trade. `eod_close`: the official close of the latest completed
+ * session (end-of-day feeds such as the Marketstack free plan), not a live price.
+ */
+export type ReferencePriceKind = 'last' | 'eod_close';
 
 /** US reference price for a stock symbol (spec §6.2). */
 export interface ReferencePriceQuote {
@@ -45,6 +52,8 @@ export interface ReferencePriceQuote {
   session: MarketSessionState;
   updatedAtIso: string;
   sourceProvider: ReferencePriceProvider;
+  /** What `priceUsd` is. Absent means `last`. */
+  priceKind?: ReferencePriceKind;
 }
 
 export interface ReferencePriceAdapter {
