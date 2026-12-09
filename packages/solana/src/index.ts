@@ -9,3 +9,4 @@ export {
   MintAccountNotFoundError,
   NotAMintAccountError,
 } from './errors.js';
+export { findAssociatedTokenAddress } from './ata.js';

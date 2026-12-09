@@ -1,0 +1,165 @@
+import {
+  SOLANA_USDC_MINT,
+  computeSafeSellRawAmount,
+  enforceIssuerPairConstraints,
+} from '@reiy/core';
+import type { Issuer, TokenSafetyReport, TradeBlockReason } from '@reiy/core';
+import { isGaslessOrder } from '@reiy/jupiter';
+import type { JupiterOrderErrorReason } from '@reiy/jupiter';
+import { inspectRwaMintSafety } from '@reiy/solana';
+import { z } from 'zod';
+import type { ServerDeps } from '@/server/deps';
+import { ApiError } from '@/server/http';
+import { getTokenRawBalance } from '@/server/solana/token-balance';
+import {
+  DECIMAL_AMOUNT,
+  U64_MAX,
+  USDC_DECIMALS,
+  decimalToRawUnits,
+  fractionDigits,
+  isExactAsNumber,
+} from './amount';
+import { noStoreDataResponse, parseJsonBody, solanaAddress } from './shared';
+
+export type SwapQuoteDeps = Pick<ServerDeps, 'solana' | 'jupiter' | 'now'>;
+
+const ISSUERS = ['xstocks', 'ondo', 'tessera', 'oro'] as const satisfies readonly Issuer[];
+
+/** Long enough for any real amount, short enough to keep bigint and regex work trivial. */
+const MAX_AMOUNT_LENGTH = 64;
+
+export const swapQuoteBodySchema = z.strictObject({
+  issuer: z.enum(ISSUERS),
+  side: z.enum(['buy', 'sell']),
+  rwaMint: solanaAddress.refine((mint) => mint !== SOLANA_USDC_MINT, 'must not be the USDC mint'),
+  amount: z
+    .string()
+    .max(MAX_AMOUNT_LENGTH)
+    .regex(DECIMAL_AMOUNT, 'must be a decimal string such as "25" or "0.5"')
+    .refine((amount) => /[1-9]/.test(amount), 'must be greater than 0'),
+  taker: solanaAddress,
+});
+
+export type SwapQuoteBody = z.output<typeof swapQuoteBodySchema>;
+
+const BLOCK_MESSAGES: Record<TradeBlockReason, string> = {
+  MINT_PAUSED_BY_ISSUER: 'The issuer has paused this token, so it cannot be traded',
+  MULTIPLIER_TRANSITION_WINDOW:
+    'Trading is locked around a scheduled change of the token multiplier',
+};
+
+const ORDER_ERROR_MESSAGES: Record<JupiterOrderErrorReason, string> = {
+  INSUFFICIENT_FUNDS: 'The wallet does not hold enough of the input token',
+  INSUFFICIENT_SOL_FOR_GAS: 'The wallet does not hold enough SOL to pay the network fee',
+  BELOW_GASLESS_MINIMUM: 'The amount is below the minimum for a gasless swap',
+  MISSING_TOKEN_ACCOUNT: 'The wallet has no token account for the input token',
+  QUOTE_NOT_BUILDABLE: 'No transaction could be built for this quote',
+  UNKNOWN: 'No transaction could be built for this quote',
+};
+
+function badRequest(message: string): ApiError {
+  return new ApiError(400, 'BAD_REQUEST', message);
+}
+
+/** Buy: `amount` is USDC, converted exactly (no floats). Checked before any RPC call. */
+function buyRawAmount(amount: string): bigint {
+  if (fractionDigits(amount) > USDC_DECIMALS) {
+    throw badRequest(`amount has more than ${USDC_DECIMALS} decimal places (USDC)`);
+  }
+  const raw = decimalToRawUnits(amount, USDC_DECIMALS);
+  if (raw > U64_MAX) throw badRequest('amount is too large');
+  return raw;
+}
+
+/**
+ * Sell: `amount` is in displayed RWA units. The raw amount is derived from the live on-chain
+ * balance and the active Scaled UI multiplier, rounded down and capped at the raw balance
+ * (spec §2.2), so the order can never ask for more than the wallet holds.
+ */
+async function sellRawAmount(
+  deps: SwapQuoteDeps,
+  body: SwapQuoteBody,
+  safety: TokenSafetyReport,
+): Promise<bigint> {
+  if (fractionDigits(body.amount) > safety.decimals) {
+    throw badRequest(`amount has more than ${safety.decimals} decimal places`);
+  }
+  // computeSafeSellRawAmount takes a number; refuse amounts a double would round (up or down).
+  if (!isExactAsNumber(body.amount)) {
+    throw badRequest('amount has too many significant digits');
+  }
+
+  const rawBalance = await getTokenRawBalance(deps.solana, body.taker, body.rwaMint, {
+    isToken2022: safety.isToken2022,
+  });
+  if (rawBalance === 0n) {
+    throw badRequest('The wallet holds none of this token in its associated token account');
+  }
+
+  const raw = computeSafeSellRawAmount({
+    desiredUiAmount: Number(body.amount),
+    rawBalance,
+    decimals: safety.decimals,
+    activeMultiplier: safety.activeMultiplier,
+  });
+  if (raw === 0n) {
+    throw badRequest('amount is below the smallest unit of this token');
+  }
+  return raw;
+}
+
+/**
+ * `POST /api/swap/quote`: runs the Token2022SafetyGuard, computes the raw amount and asks
+ * Jupiter `/order` for an unsigned transaction. See API.md, "Swap".
+ */
+export async function handleSwapQuote(request: Request, deps: SwapQuoteDeps): Promise<Response> {
+  const body = await parseJsonBody(request, swapQuoteBodySchema);
+  const buy = body.side === 'buy' ? buyRawAmount(body.amount) : null;
+
+  const safety = await inspectRwaMintSafety(deps.solana, body.rwaMint, deps.now);
+  if (!safety.canTrade) {
+    const message =
+      safety.blockReason !== undefined
+        ? BLOCK_MESSAGES[safety.blockReason]
+        : 'This token cannot be traded right now';
+    throw new ApiError(409, 'TRADE_BLOCKED', message, { blockReason: safety.blockReason });
+  }
+
+  const rawAmount = buy ?? (await sellRawAmount(deps, body, safety));
+  const params = enforceIssuerPairConstraints({
+    issuer: body.issuer,
+    inputMint: body.side === 'buy' ? SOLANA_USDC_MINT : body.rwaMint,
+    outputMint: body.side === 'buy' ? body.rwaMint : SOLANA_USDC_MINT,
+    rawAmount: rawAmount.toString(),
+    takerAddress: body.taker,
+  });
+
+  // No slippageBps (nor any other optional param): it would switch Jupiter to manual mode and
+  // turn off automatic slippage and gasless (spec §4.2).
+  const order = await deps.jupiter.getOrder({
+    inputMint: params.inputMint,
+    outputMint: params.outputMint,
+    rawAmount: params.rawAmount,
+    taker: params.takerAddress,
+  });
+
+  if (order.transaction === null) {
+    const reason = order.error?.reason ?? 'UNKNOWN';
+    throw new ApiError(422, 'ORDER_NOT_BUILDABLE', ORDER_ERROR_MESSAGES[reason], {
+      reason,
+      code: order.error?.code ?? null,
+    });
+  }
+
+  return noStoreDataResponse({
+    requestId: order.requestId,
+    transaction: order.transaction,
+    inAmount: order.inAmount,
+    outAmount: order.outAmount,
+    gasless: isGaslessOrder(order, body.taker),
+    router: order.router,
+    feeBps: order.feeBps,
+    expireAt: order.expireAt,
+    safety,
+  });
+}

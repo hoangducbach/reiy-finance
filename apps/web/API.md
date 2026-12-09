@@ -65,9 +65,11 @@ the MVP, so the Ondo USDC-only rule always holds.
 ```
 
 - `side: "buy"`: USDC → `rwaMint`, `amount` in USDC (6 decimals).
-- `side: "sell"`: `rwaMint` → USDC, `amount` in displayed RWA units. The BFF reads the taker's
-  raw balance on chain and computes the raw amount with `computeSafeSellRawAmount` (Scaled UI
-  multiplier, capped at the raw balance). A zero balance is `400 BAD_REQUEST`.
+- `side: "sell"`: `rwaMint` → USDC, `amount` in displayed RWA units (at most the mint's decimals
+  places). The BFF reads the raw balance of the taker's associated token account (the only account
+  Jupiter spends from; a frozen ATA counts as 0) and computes the raw amount with
+  `computeSafeSellRawAmount` (Scaled UI multiplier, capped at that balance). A zero balance is
+  `400 BAD_REQUEST`. An amount above the balance is capped silently; `inAmount` shows the result.
 - The RWA mint goes through the Token2022SafetyGuard first. Blocked → `409 TRADE_BLOCKED`.
 - `enforceIssuerPairConstraints` runs on the final params.
 - Jupiter returns no transaction → `422 ORDER_NOT_BUILDABLE` with `details: { reason, code }`.
