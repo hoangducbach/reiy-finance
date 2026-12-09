@@ -91,6 +91,22 @@ describe('decodeMintAccount', () => {
     });
   });
 
+  // Live NVDAx and NVDAon mints (2026-12-09) carry both extensions with the all-zero address,
+  // which means "not set": they have no transfer hook program and no permanent delegate.
+  it('reports an unset (default-address) transfer hook and permanent delegate as null', () => {
+    const data = encodeMintAccountData({
+      decimals: 8,
+      extensions: [
+        { type: ExtensionType.PermanentDelegate, delegate: PublicKey.default },
+        { type: ExtensionType.TransferHook, programId: PublicKey.default },
+      ],
+    });
+
+    const state = decodeMintAccount(MINT, { owner: TOKEN_2022_PROGRAM_ID, data });
+    expect(state.transferHookProgramId).toBeNull();
+    expect(state.permanentDelegate).toBeNull();
+  });
+
   it('decodes an unpaused PausableConfig as not paused', () => {
     const data = encodeMintAccountData({
       decimals: 8,

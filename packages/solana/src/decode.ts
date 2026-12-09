@@ -68,8 +68,8 @@ export function decodeMintAccount(mint: string, account: RawMintAccount): Decode
             newMultiplierEffectiveTimestamp: scaled.newMultiplierEffectiveTimestamp,
           }
         : null,
-      permanentDelegate: getPermanentDelegate(decoded)?.delegate.toBase58() ?? null,
-      transferHookProgramId: getTransferHook(decoded)?.programId.toBase58() ?? null,
+      permanentDelegate: setAddressOrNull(getPermanentDelegate(decoded)?.delegate),
+      transferHookProgramId: setAddressOrNull(getTransferHook(decoded)?.programId),
     };
   } catch (err) {
     throw new Error(`Malformed Token-2022 extension data on mint ${mint}`, { cause: err });
@@ -94,4 +94,13 @@ function unpackOrThrow(mint: string, account: RawMintAccount, isToken2022: boole
     throw new NotAMintAccountError(mint, 'the mint is not initialized');
   }
   return decoded;
+}
+
+/**
+ * Token-2022 stores "not set" as the all-zero address. Real xStocks and Ondo mints carry the
+ * TransferHook extension with that value, so reporting it as a hook program would be wrong.
+ */
+function setAddressOrNull(key: PublicKey | undefined): string | null {
+  if (key === undefined || key.equals(PublicKey.default)) return null;
+  return key.toBase58();
 }
