@@ -1,0 +1,17 @@
+{
+  "name": "@reiy/reference-price",
+  "version": "0.0.0",
+  "private": true,
+  "description": "US stock reference price adapters (Finnhub MVP, commercial feeds)",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@reiy/core": "*",
+    "@reiy/cache": "*"
+  }
+}

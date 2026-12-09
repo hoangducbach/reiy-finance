@@ -1,0 +1,17 @@
+{
+  "name": "@reiy/coingecko",
+  "version": "0.0.0",
+  "private": true,
+  "description": "CoinGecko RWA and onchain API adapter",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@reiy/core": "*",
+    "@reiy/cache": "*"
+  }
+}

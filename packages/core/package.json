@@ -1,0 +1,13 @@
+{
+  "name": "@reiy/core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Pure domain logic and shared types for Reiy Finance",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  }
+}
