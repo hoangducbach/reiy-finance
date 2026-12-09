@@ -18,7 +18,9 @@ Sources of truth, in this order:
 
 1. `packages/docs/technical-specification.md`: product and integration spec.
 2. `apps/web/API.md`: BFF route contract (paths, bodies, status codes, error codes).
-3. The code and its tests.
+3. `packages/docs/design-system.md` and `apps/web/FRONTEND.md`: visual language and frontend
+   conventions.
+4. The code and its tests.
 
 When code and spec disagree, ask or fix the spec in the same change. Never leave them silently
 out of sync.
@@ -29,7 +31,7 @@ npm workspaces monorepo. The root package is `reiy`, and every package is scoped
 
 | Path                       | What it is                                                                             |
 | -------------------------- | -------------------------------------------------------------------------------------- |
-| `apps/web`                 | Next.js 15 App Router. Today: BFF API routes only. Frontend comes later.               |
+| `apps/web`                 | Next.js 15 App Router: BFF API routes plus the frontend toolchain (no product UI yet)  |
 | `apps/web/src/server`      | BFF internals: `deps.ts` (dependency container), `http.ts` (errors), handlers, streams |
 | `packages/core`            | Pure domain logic and shared types: amounts, Ondo pair guard, geofence                 |
 | `packages/config`          | `loadServerConfig()`: env validation with zod                                          |
@@ -75,6 +77,16 @@ too when you changed routes, the Dockerfile or upstream clients.
   CLI output as its own commit before changing it.
 - Add dependencies with `npm install <pkg> -w <workspace>`, never by editing `package.json` by hand.
   Pin to the current stable major and say why in the commit body when it is not obvious.
+
+### Frontend
+
+- Read `apps/web/FRONTEND.md` and `packages/docs/design-system.md` before UI work.
+- Monochrome design: black and white surfaces, color only as signals. Tokens only, no raw hex.
+- Add shadcn components with `npx shadcn@latest add`; treat `src/components/ui` as vendored.
+- Client code calls only the BFF (`/api/*`) and its SSE streams. Never call upstream APIs or
+  import server packages (`@/server`, `@reiy/config`, `@reiy/cache`, upstream clients) from the
+  browser.
+- For design decisions, query the UI/UX Pro Max skill in `.claude/skills/ui-ux-pro-max`.
 
 ### Git
 

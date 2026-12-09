@@ -1,0 +1,254 @@
+# Reiy Finance Frontend Guide
+
+How to build screens in `apps/web`. Read this file, then
+[`packages/docs/design-system.md`](../../packages/docs/design-system.md), before your first UI
+change. The BFF contract the UI calls is [`API.md`](API.md).
+
+## 1. Status
+
+The toolchain is set up; no product UI exists yet. What is in place:
+
+- Next.js 15 App Router scaffold from `create-next-app` (TypeScript, Tailwind CSS 4, `src/`).
+- shadcn/ui initialized with the CLI (Radix primitives, preset Nova, Lucide icons, Geist), plus
+  base components in `src/components/ui`.
+- The monochrome design tokens in `src/app/globals.css`.
+- Every library in section 2, installed and type-checked, not yet wired.
+- The UI/UX Pro Max skill in `.claude/skills/ui-ux-pro-max` for design guidance.
+
+The default `src/app/page.tsx` and `layout.tsx` are still the scaffold's. Section 14 lists the
+first tasks.
+
+## 2. Stack
+
+| Concern             | Library                                                                           | Where it is used                              |
+| ------------------- | --------------------------------------------------------------------------------- | --------------------------------------------- |
+| Framework           | Next.js 15.5 (App Router), React 19.1                                             | Everything                                    |
+| Styling             | Tailwind CSS 4, tokens in `globals.css`, `cn()` from `@/lib/utils`                | Everything                                    |
+| Components          | shadcn/ui (Radix), `lucide-react` icons, `sonner` toasts                          | `src/components/ui`                           |
+| Motion              | `motion` (`motion/react`)                                                         | Transitions, price tick flashes               |
+| 3D                  | `three`, `@react-three/fiber`, `@react-three/drei`, `@react-three/postprocessing` | Landing hero only                             |
+| Server state        | `@tanstack/react-query` (+ `@tanstack/react-query-devtools`)                      | All BFF REST calls                            |
+| Tables / long lists | `@tanstack/react-table`, `@tanstack/react-virtual`                                | Screener, holders, balances                   |
+| Forms               | `react-hook-form`, `@hookform/resolvers`, shadcn `Field`                          | Trade panel, Blink amount, settings           |
+| Validation          | `zod` 4                                                                           | Form schemas, parsing BFF responses           |
+| Wallets             | `@privy-io/react-auth` 3 (embedded + Phantom/Solflare/Backpack)                   | Login, wallet, signing                        |
+| Solana              | `@solana/kit` 8 (+ `@solana-program/*`)                                           | Addresses, base64/bytes codecs in the browser |
+| Charts              | `lightweight-charts` 5                                                            | Token chart, sparklines                       |
+| Tests               | Vitest (root config), Testing Library, `jsdom`                                    | Component and hook tests                      |
+
+`@solana/web3.js` and `@solana/actions` are installed for the BFF. Do not import them in client
+components: they are large, and the browser only needs `@solana/kit`.
+
+## 3. Folder layout
+
+Create folders as features need them; keep this shape.
+
+```
+apps/web/src/
+├── app/                      # Routes only: layouts, pages, route handlers
+│   ├── (marketing)/          # Landing (3D hero lives here)
+│   ├── (app)/                # Terminal: screener, token detail, portfolio
+│   ├── api/                  # BFF route handlers (see API.md) — server only
+│   └── globals.css           # Design tokens (shadcn token names)
+├── components/
+│   ├── ui/                   # shadcn CLI output. Add or update only with the CLI
+│   └── <shared>/             # App-wide composites: price-card, signal-badge, attribution
+├── features/<domain>/        # screener, token, trade, wallet, portfolio, blinks
+│   ├── api.ts                # Query keys + query/mutation functions for the BFF
+│   ├── schemas.ts            # zod schemas for forms and BFF responses
+│   ├── hooks.ts              # useXxx hooks (queries, SSE subscriptions)
+│   └── components/           # Feature UI
+├── hooks/                    # Generic hooks (useMediaQuery, useEventSource)
+├── lib/                      # utils.ts (cn), formatters, constants
+└── server/                   # BFF internals — never import from client code
+```
+
+Boundaries:
+
+- `src/server/**`, `@reiy/config`, `@reiy/cache`, `@reiy/coingecko`, `@reiy/jupiter`,
+  `@reiy/solana` and `@reiy/reference-price` are server-only. Client code talks to the BFF over
+  HTTP and SSE.
+- `@reiy/core` holds pure types and helpers (for example `SOLANA_USDC_MINT`, `TokenSafetyReport`)
+  and is safe to import in client code.
+- Put `'use client'` on the smallest component that needs state, effects or browser APIs. Pages
+  and layouts stay server components.
+
+## 4. Styling
+
+- Follow `design-system.md`: black and white, color only as signals.
+- Use token classes: `bg-background`, `bg-card`, `bg-popover`, `bg-secondary`,
+  `text-foreground`, `text-muted-foreground`, `border-border`, `border-border-strong`,
+  `text-positive`, `text-negative`, `text-warning`, `text-info`, `ring-ring`. Never raw hex or
+  Tailwind palette colors (`bg-zinc-900`, `text-green-500`).
+- Signal backgrounds: `bg-positive/12`, `bg-negative/12`, `bg-warning/12`.
+- Numbers: add `tabular-nums` to every price, amount and table cell.
+- Labels: `font-mono text-xs uppercase tracking-[0.16em] text-muted-foreground`.
+- Merge classes with `cn()` from `@/lib/utils`.
+- The app is dark only. `:root` already holds the dark palette; also put `className="dark"` on
+  `<html>` so shadcn's `dark:` variants apply (first task in section 14).
+
+## 5. shadcn/ui components
+
+- Add components only with the CLI, from `apps/web`:
+  `npx shadcn@latest add <name>`. Find names with `npx shadcn@latest search @shadcn -q <term>`.
+- Treat `src/components/ui/*` as vendored. Change look through tokens and `className`, or wrap the
+  component in `src/components/<shared>`. If a primitive truly needs a change, change it in one
+  commit that says why.
+- Forms use `Field` (this shadcn style replaced the old `Form` component) with React Hook Form.
+- Toasts: mount `<Toaster />` from `@/components/ui/sonner` once in the root layout; use
+  `toast.success` / `toast.error`, never bare `toast()` for outcomes.
+- Tooltips need `<TooltipProvider>` once near the root.
+
+## 6. Data fetching (REST)
+
+- Every request goes to our BFF (`/api/...`); never call CoinGecko, Jupiter or RPC from the
+  browser. Keys live on the server.
+- One `QueryClient` per browser session, created in a client `Providers` component.
+- Query keys: one factory per feature, for example
+  `tokenKeys.safety(mint) = ['token', mint, 'safety']`.
+- BFF errors have the shape `{ error: { code, message, details? } }` (see `API.md`). Parse them
+  once in a shared `fetchJson` helper and throw a typed error carrying `code`, so components can
+  branch on `TRADE_BLOCKED`, `ORDER_NOT_BUILDABLE` or `GEO_BLOCKED`.
+- `staleTime`: match the route's `Cache-Control` (screener 60s, token info 300s, holders 600s,
+  wallets 0). Never set `refetchInterval` for live data: use the SSE streams (section 7).
+- After a successful `POST /api/swap/execute`, invalidate the wallet balance and PnL queries of
+  the taker.
+- Onchain data blocks must show the CoinGecko attribution (`attribution` field in the response).
+
+## 7. Live data (SSE)
+
+Live prices and mint safety come from `GET /api/stream/prices?mints=a,b` and
+`GET /api/stream/safety?mint=X` (see `API.md`, "Streaming"). Rules:
+
+- Use the browser's `EventSource`. It reconnects on its own and the BFF sends a `snapshot` on
+  every connection.
+- One `EventSource` per page for prices, holding the union of visible mints. Do not open one per
+  card.
+- Push updates into the Query cache (`queryClient.setQueryData`) or a small store, so components
+  read one source.
+- Close the stream on unmount and when the tab is hidden for a long time.
+- Never poll as a fallback; if the stream errors, show the last value with a "stale" hint.
+- Price tick animation: flash the changed digits for ≤ 400ms, skipped with reduced motion.
+
+## 8. Forms and validation
+
+- React Hook Form + `zodResolver(schema)`; schemas live in `features/<domain>/schemas.ts`.
+- Token amounts are decimal **strings** end to end. Never convert them to `number` for math; the
+  BFF does exact bigint math (see AGENTS.md invariant 1).
+- Mirror the BFF rules so users get instant feedback: USDC amounts have at most 6 decimals; sell
+  amounts have at most the mint's `decimals` places; Blink amounts are ≤ 10,000 USDC; Jupiter
+  needs about $10 or more for gasless trades from USDC-only wallets.
+- The BFF stays the source of truth: still handle its 400/409/422 answers.
+- Disable the submit button and show a spinner while a request runs.
+
+## 9. Wallets (Privy)
+
+One wallet layer handles both embedded wallets (email/social login) and external wallets
+(Phantom, Solflare, Backpack through Wallet Standard).
+
+Provider configuration to use when wiring it (reference, not yet in code):
+
+```tsx
+'use client';
+import { PrivyProvider } from '@privy-io/react-auth';
+import { toSolanaWalletConnectors } from '@privy-io/react-auth/solana';
+
+<PrivyProvider
+  appId={process.env.NEXT_PUBLIC_PRIVY_APP_ID!}
+  config={{
+    appearance: { theme: 'dark', walletChainType: 'solana-only' },
+    embeddedWallets: { solana: { createOnLogin: 'users-without-wallets' } },
+    externalWallets: {
+      solana: { connectors: toSolanaWalletConnectors(), chain: 'solana:mainnet' },
+    },
+  }}
+>
+  {children}
+</PrivyProvider>;
+```
+
+Trade flow:
+
+1. `POST /api/swap/quote` returns a base64 unsigned transaction and `gasless`.
+2. Decode the base64 to bytes (`@solana/kit` codecs or `Uint8Array.from(atob(...))`).
+3. Sign with Privy's `useSignTransaction` from `@privy-io/react-auth/solana`
+   (`{ transaction: Uint8Array, wallet }`). **Sign only; do not send.** JupiterZ (RFQ) orders are
+   partially signed by the market maker during execute.
+4. Encode the signed bytes to base64 and `POST /api/swap/execute` with `requestId` and `taker`.
+5. Show the result: success toast with the signature link, or the `Failed` message.
+
+Rules:
+
+- Never ask the user to sign when the quote returned no transaction (`422 ORDER_NOT_BUILDABLE`).
+- Show the "0 SOL Gasless" badge when `gasless` is true.
+- Show the safety report (permanent delegate, paused, multiplier window) next to the trade button.
+- US users get `451 GEO_BLOCKED`: show a clear message, not a generic error.
+- `NEXT_PUBLIC_PRIVY_APP_ID` is public by design. Never put secrets in `NEXT_PUBLIC_*`.
+
+## 10. Charts
+
+- Lightweight Charts in a client component: create the chart in `useEffect` with
+  `createChart(container, options)`, add series with `chart.addSeries(CandlestickSeries | AreaSeries
+| LineSeries | HistogramSeries, options)`, and call `chart.remove()` on cleanup.
+- Read colors from CSS variables (`getComputedStyle(document.documentElement)`) so charts follow
+  the tokens: candles `--positive`/`--negative`, line `--foreground`, grid `--border`, text
+  `--muted-foreground`.
+- Feed history from `GET /api/rwa/assets/{id}/chart` and append live points from the price
+  stream.
+- Resize with a `ResizeObserver`. Provide a table alternative on the detail page.
+
+## 11. Motion and 3D
+
+- Motion: `import { motion, useReducedMotion } from 'motion/react'`. Animate `transform` and
+  `opacity` only; 150–300ms; at most two animated elements per view.
+- 3D hero (landing only), as specified in `design-system.md` §6:
+  - Load the canvas with `next/dynamic(() => import(...), { ssr: false })`.
+  - `<Canvas dpr={[1, 2]} frameloop="demand">`, drei `Text3D` inside `Center`, a metallic
+    `meshStandardMaterial` (`metalness={1}` `roughness={0.2}`) and an `Environment` preset for
+    studio reflections.
+  - `Text3D` needs a typeface JSON in `public/fonts/` (convert Geist; see the open decision in
+    `packages/docs/frontend-setup-plan.md`).
+  - Keep the real `<h1>` in the DOM; render the CSS chrome text first and swap to 3D when WebGL
+    is ready. Skip 3D with reduced motion or no WebGL.
+
+## 12. Accessibility and UX
+
+Use the checklist in `design-system.md` §9 and §11 for every screen. Query the UI/UX Pro Max skill
+when you need guidance (run from `.claude/`):
+
+```bash
+python3 skills/ui-ux-pro-max/scripts/search.py "trading terminal dark" --design-system
+python3 skills/ui-ux-pro-max/scripts/search.py "table virtualize keyboard" --domain web
+python3 skills/ui-ux-pro-max/scripts/search.py "form validation dialog" --stack shadcn
+python3 skills/ui-ux-pro-max/scripts/search.py "suspense rerender bundle" --domain react
+```
+
+The skill's palettes are inputs; the colors in `design-system.md` win.
+
+## 13. Testing
+
+- Unit and component tests sit next to the code (`*.test.tsx`) and run in the root Vitest setup.
+  Add `// @vitest-environment jsdom` at the top of files that render components.
+- Use Testing Library queries by role and label; drive interaction with `user-event`.
+- Fake the network at the `fetch` boundary and fake `EventSource`; never call real APIs.
+- Playwright end-to-end tests come with the first complete screen; the Docker e2e suite keeps
+  covering the BFF.
+- Run `npm run check` before you push.
+
+## 14. First tasks (in order)
+
+1. Root layout: `className="dark"` on `<html>`, real metadata (title, description, Open Graph),
+   `<Toaster />`, `<TooltipProvider>`.
+2. Client `Providers`: `QueryClientProvider` (+ devtools in development) and `PrivyProvider`
+   (section 9). Add `NEXT_PUBLIC_PRIVY_APP_ID` to `.env.local`.
+3. Shared helpers: `fetchJson` with typed BFF errors, number and address formatters,
+   `useEventSource`.
+4. App shell: header with mono nav, wallet button, region notice.
+5. Screener (`/api/rwa/screener`, TanStack Table + Virtual, live prices via SSE).
+6. Token detail: chart, safety panel, issuer tokens, holders (with attribution).
+7. Trade panel: buy/sell form, quote, sign, execute, toasts.
+8. Landing with the 3D chrome hero.
+9. Blink share link for a token (`/api/actions/rwa/{assetId}?mint=`).
+
+Open decisions that affect these tasks are listed in
+`packages/docs/frontend-setup-plan.md`.
