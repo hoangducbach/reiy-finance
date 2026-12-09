@@ -6,11 +6,19 @@ import userEvent from '@testing-library/user-event';
 import { MotionGlobalConfig } from 'motion/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as MotionModule from 'motion/react';
 import { UNAVAILABLE_WALLET_SESSION, WalletSessionContext } from '@/features/wallet/wallet-session';
 import { makeCommand } from '../testing';
 import { CommandFeed } from './command-feed';
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }));
+
+const motionPrefs = vi.hoisted(() => ({ reduced: false }));
+
+vi.mock('motion/react', async (importOriginal) => ({
+  ...(await importOriginal<typeof MotionModule>()),
+  useReducedMotion: () => motionPrefs.reduced,
+}));
 
 vi.mock('next/navigation', () => ({
   useRouter: () => router,
@@ -105,13 +113,26 @@ beforeAll(() => {
   MotionGlobalConfig.skipAnimations = true;
 });
 
+/** jsdom has no IntersectionObserver; BlurFade (motion's useInView) needs one. */
+class NoopIntersectionObserver {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+  takeRecords(): [] {
+    return [];
+  }
+}
+
 beforeEach(() => {
   FakeEventSource.instances = [];
   router.push.mockClear();
+  motionPrefs.reduced = false;
+  vi.stubGlobal('IntersectionObserver', NoopIntersectionObserver);
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 describe('CommandFeed', () => {
@@ -274,5 +295,55 @@ describe('CommandFeed', () => {
     expect(document.activeElement?.textContent).toBe(buy.title);
     await user.keyboard('{Enter}');
     expect(router.push).toHaveBeenCalledTimes(1);
+  });
+
+  it('lights the top card with a beam and warnings with a warning shine, one edge per card', () => {
+    renderFeed();
+    const second = makeCommand({ id: 'second', title: 'Second buy' });
+    emit('snapshot', { commands: [buy, alert, second] });
+
+    const cards = within(screen.getByRole('list', { name: 'Commands' })).getAllByRole('article');
+    expect(cards.map((card) => card.getAttribute('data-edge'))).toEqual(['beam', 'shine', null]);
+    const beam = within(cards[0]!).getByTestId('command-beam');
+    expect(beam.getAttribute('aria-hidden')).toBe('true');
+    expect(beam.className).toContain('pointer-events-none');
+    const shine = within(cards[1]!).getByTestId('command-shine');
+    expect(shine.getAttribute('aria-hidden')).toBe('true');
+    expect(shine.className).toContain('motion-safe:animate-shine');
+    expect(screen.getAllByTestId('command-entrance')).toHaveLength(3);
+  });
+
+  it('keeps the warning shine, not a beam, when a warning tops the feed', () => {
+    renderFeed();
+    emit('snapshot', { commands: [alert, buy] });
+
+    const cards = within(screen.getByRole('list', { name: 'Commands' })).getAllByRole('article');
+    expect(cards.map((card) => card.getAttribute('data-edge'))).toEqual(['shine', null]);
+    expect(screen.queryByTestId('command-beam')).toBeNull();
+  });
+
+  it('drops the entrance, the beam and the live shimmer with reduced motion', () => {
+    motionPrefs.reduced = true;
+    renderFeed();
+    emit('snapshot', { commands: [buy, alert] });
+
+    expect(titles()).toEqual([buy.title, alert.title]);
+    expect(screen.queryAllByTestId('command-entrance')).toHaveLength(0);
+    expect(screen.queryByTestId('command-beam')).toBeNull();
+    // The warning shine stays, but only animates under `motion-safe`.
+    expect(screen.getByTestId('command-shine').className).toContain('motion-safe:');
+    expect(screen.getByText('NYSE closed').className).toContain('motion-reduce:animate-none');
+  });
+
+  it('sweeps light over the session pill only while the stream is live', () => {
+    renderFeed();
+    emit('snapshot', { commands: [alert] });
+    const pill = screen.getByText('NYSE open');
+    expect(pill.hasAttribute('data-live')).toBe(true);
+    // Reduced motion stops the sweep in CSS; the label itself never depends on it.
+    expect(pill.className).toContain('motion-reduce:animate-none');
+
+    act(() => FakeEventSource.latest().drop());
+    expect(screen.getByText('NYSE open').hasAttribute('data-live')).toBe(false);
   });
 });

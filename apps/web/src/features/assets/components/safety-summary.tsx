@@ -36,7 +36,10 @@ export function SafetySummary({
 
       {safety.data ? (
         // Polite: reports change rarely (pause, multiplier window), and each change matters.
-        <ul aria-live="polite" className="flex flex-col gap-3">
+        <ul
+          aria-live="polite"
+          className="flex flex-col gap-3 rounded-xl border border-border bg-linear-to-b from-card to-background p-4"
+        >
           {describeSafety(safety.data).map((line) => {
             const Icon = TONE_ICON[line.tone];
             return (
@@ -51,18 +54,24 @@ export function SafetySummary({
           })}
         </ul>
       ) : safety.isError ? (
-        <p role="alert" className="flex items-start gap-3 text-sm text-muted-foreground">
+        <p
+          role="alert"
+          className="flex items-start gap-3 rounded-xl border border-warning/25 bg-warning/12 p-4 text-sm text-foreground"
+        >
           <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
           {isBffError(safety.error, 'NOT_FOUND')
             ? 'This token was not found on Solana.'
             : 'The safety check is unavailable right now. Do not trade until it loads.'}
         </p>
       ) : (
-        <div aria-busy="true" className="flex flex-col gap-3">
+        <div
+          aria-busy="true"
+          className="flex flex-col gap-3 rounded-xl border border-border bg-linear-to-b from-card to-background p-4"
+        >
           <span className="sr-only">Checking the token…</span>
-          <Skeleton className="h-4 w-40" />
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-3/4" />
+          <Skeleton className="h-4 w-40 bg-secondary motion-reduce:animate-none" />
+          <Skeleton className="h-4 w-full bg-secondary motion-reduce:animate-none" />
+          <Skeleton className="h-4 w-3/4 bg-secondary motion-reduce:animate-none" />
         </div>
       )}
 

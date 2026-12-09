@@ -31,7 +31,10 @@ export function SheetTradePanel({ request, blocked, safetyReady, onReview }: She
   const assetId = request?.kind === 'command' ? request.command.assetId : request?.assetId;
 
   return (
-    <section aria-labelledby="asset-trade-heading" className="flex flex-col gap-4">
+    <section
+      aria-labelledby="asset-trade-heading"
+      className="flex flex-col gap-4 rounded-2xl border border-border-strong bg-linear-to-b from-secondary to-card p-5 shadow-2xl shadow-black"
+    >
       <h3 id="asset-trade-heading" className="text-base font-medium text-foreground">
         Buy{symbol ? <span className="text-muted-foreground"> · {symbol}</span> : null}
       </h3>
@@ -73,7 +76,7 @@ export function SheetTradePanel({ request, blocked, safetyReady, onReview }: She
           <Button
             type="submit"
             disabled={!safetyReady || status === 'loading'}
-            className="h-11 w-full cursor-pointer"
+            className="h-11 w-full cursor-pointer shadow-lg shadow-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             {status === 'signed-in' ? 'Review order' : 'Sign in and review'}
           </Button>
@@ -85,7 +88,7 @@ export function SheetTradePanel({ request, blocked, safetyReady, onReview }: She
 
 function Unavailable({ label, note }: { label: string; note: string }) {
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-dashed border-border-strong p-4">
+    <div className="flex flex-col gap-3 rounded-xl border border-dashed border-border-strong bg-background/40 p-4">
       <Button disabled className="h-11 w-full" aria-describedby="asset-trade-note">
         {label}
       </Button>

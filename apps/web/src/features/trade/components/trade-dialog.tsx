@@ -1,6 +1,6 @@
 'use client';
 
-import { LoaderCircle, TriangleAlert, XIcon } from 'lucide-react';
+import { CircleCheck, LoaderCircle, TriangleAlert, XIcon } from 'lucide-react';
 import { useRef, type ReactNode } from 'react';
 import { SectionLabel } from '@/components/section-label';
 import { Button } from '@/components/ui/button';
@@ -20,9 +20,15 @@ import { isBusy, type TradeState } from '../machine';
 import { SignatureLink } from '../toasts';
 import { EXPIRY_MARGIN_MS, expiryMs, type TradeFlow } from '../use-trade-flow';
 import { AmountForm } from './amount-form';
+import { TokenCoinSlot } from './token-coin-slot';
 import { TradeConfirmation } from './trade-confirmation';
 
-const ACTION_BUTTON = 'h-11 min-w-11 cursor-pointer px-5';
+/**
+ * 44 px targets with a 2 px foreground focus outline (design-system.md §9). Primary buttons are
+ * white with a soft white glow, the one focal point of each step.
+ */
+const ACTION_BUTTON =
+  'h-11 min-w-11 cursor-pointer px-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring data-[variant=default]:shadow-lg data-[variant=default]:shadow-foreground/10';
 
 /**
  * The order review (design-system.md §7, "Dialogs/sheets"): amount, confirmation, signing and
@@ -42,7 +48,8 @@ export function TradeDialog({ flow }: { flow: TradeFlow }) {
     <Dialog open={open} onOpenChange={(next) => !next && flow.close()}>
       <DialogContent
         showCloseButton={false}
-        className="max-h-[92dvh] gap-6 overflow-y-auto border-border p-6 font-sans sm:max-w-md"
+        // Glass: 95% popover keeps muted text ≥ 4.5:1 over anything behind it, even a white button.
+        className="max-h-[92dvh] gap-6 overflow-y-auto rounded-2xl border border-border-strong bg-popover bg-linear-to-b from-foreground/2 via-transparent to-transparent p-6 font-sans shadow-2xl ring-0 shadow-black supports-backdrop-filter:bg-popover/95 supports-backdrop-filter:backdrop-blur-2xl sm:max-w-md"
         // While the wallet signs or the trade is in flight, nothing may close the dialog.
         onEscapeKeyDown={(event) => busy && event.preventDefault()}
         onInteractOutside={(event) => busy && event.preventDefault()}
@@ -52,7 +59,7 @@ export function TradeDialog({ flow }: { flow: TradeFlow }) {
             <Button
               variant="ghost"
               size="icon"
-              className="absolute top-3 right-3 size-11 cursor-pointer"
+              className="absolute top-3 right-3 size-11 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <XIcon aria-hidden="true" />
               <span className="sr-only">Close</span>
@@ -113,9 +120,13 @@ function TradeDialogBody({
             description="Checking prices and token safety…"
           />
           <div aria-busy="true" className="flex flex-col gap-3">
-            <Skeleton className="h-[104px] w-full rounded-xl" />
-            <Skeleton className="h-4 w-3/4" />
-            <Skeleton className="h-4 w-1/2" />
+            <div className="flex flex-col items-center gap-4 rounded-2xl border border-border bg-linear-to-b from-secondary to-card p-4">
+              <Skeleton className="size-16 rounded-full bg-border motion-reduce:animate-none" />
+              <Skeleton className="h-4 w-full bg-border motion-reduce:animate-none" />
+              <Skeleton className="h-7 w-2/3 self-end bg-border motion-reduce:animate-none" />
+            </div>
+            <Skeleton className="h-4 w-3/4 bg-secondary motion-reduce:animate-none" />
+            <Skeleton className="h-4 w-1/2 bg-secondary motion-reduce:animate-none" />
           </div>
           <Footer>
             <Button disabled className={ACTION_BUTTON} aria-busy="true">
@@ -194,6 +205,13 @@ function TradeDialogBody({
     case 'done':
       return (
         <>
+          <div className="flex flex-col items-center gap-3">
+            <TokenCoinSlot symbol={state.quote.chosen.symbol} />
+            <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-positive/25 bg-positive/12 px-2.5 font-mono text-[11px] tracking-[0.12em] text-positive uppercase">
+              <CircleCheck aria-hidden="true" className="size-3.5" />
+              Confirmed on Solana
+            </span>
+          </div>
           <Header
             label={label}
             title={side === 'buy' ? 'Order filled' : 'Sale filled'}
@@ -219,7 +237,7 @@ function TradeDialogBody({
         <>
           <Header label={label} title={error.title} description={error.message} />
           {state.status === 'stale' && error.current ? (
-            <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-card p-4">
+            <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-linear-to-b from-secondary to-card p-4">
               <p className="font-mono text-xs tracking-[0.16em] text-muted-foreground uppercase">
                 Now
               </p>

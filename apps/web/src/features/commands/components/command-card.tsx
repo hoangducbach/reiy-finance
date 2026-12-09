@@ -9,9 +9,13 @@ import {
   TriangleAlert,
   type LucideIcon,
 } from 'lucide-react';
+import { useReducedMotion } from 'motion/react';
 import { memo } from 'react';
 import { Premium } from '@/components/premium';
+import { BorderBeam } from '@/components/ui/border-beam';
 import { Button } from '@/components/ui/button';
+import { MagicCard } from '@/components/ui/magic-card';
+import { ShineBorder } from '@/components/ui/shine-border';
 import {
   formatCloseDate,
   formatCompactUsd,
@@ -21,27 +25,37 @@ import {
 import { formatUsd } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
+/**
+ * `glow` is the cursor spotlight (MagicCard): mostly white, tinted by the signal at low strength,
+ * so a card never reads as a colored block. `edge` tints the lit part of the border.
+ */
 const SEVERITY: Record<
   CommandSeverity,
-  { label: string; icon: LucideIcon; bar: string; badge: string }
+  { label: string; icon: LucideIcon; bar: string; badge: string; glow: string; edge: string }
 > = {
   opportunity: {
     label: 'Opportunity',
     icon: BadgePercent,
     bar: 'bg-positive',
     badge: 'bg-positive/12 text-positive',
+    glow: 'color-mix(in oklab, color-mix(in oklab, var(--foreground) 70%, var(--positive)) 9%, transparent)',
+    edge: 'color-mix(in oklab, var(--positive) 45%, var(--border))',
   },
   warning: {
     label: 'Warning',
     icon: TriangleAlert,
     bar: 'bg-warning',
     badge: 'bg-warning/12 text-warning',
+    glow: 'color-mix(in oklab, color-mix(in oklab, var(--foreground) 70%, var(--warning)) 9%, transparent)',
+    edge: 'color-mix(in oklab, var(--warning) 45%, var(--border))',
   },
   info: {
     label: 'Info',
     icon: Info,
     bar: 'bg-border-strong',
     badge: 'bg-secondary text-muted-foreground',
+    glow: 'color-mix(in oklab, var(--foreground) 8%, transparent)',
+    edge: 'var(--border-strong)',
   },
 };
 
@@ -63,108 +77,160 @@ export interface CommandCardProps {
   onOpen: (command: Command) => void;
   /** The action button: starts the trade (buy, sell) or explains (view). */
   onAction: (command: Command) => void;
+  /** The first command of the feed: a slow light beam runs along its edge. */
+  featured?: boolean;
 }
 
 /**
  * One command: the plain-language title is the focal point, the numbers behind it sit in one mono
  * line. The title is a button stretched over the card (`after:inset-0`), so the whole card opens
  * the asset sheet and stays one tab stop; the action button sits above it.
+ *
+ * Depth comes from light only: a cursor spotlight on every card, a beam on the featured card and
+ * a warning-toned shine on warnings (never both on one card). Edge effects are decorative and
+ * stop with prefers-reduced-motion.
  */
 export const CommandCard = memo(function CommandCard({
   command,
   onOpen,
   onAction,
+  featured = false,
 }: CommandCardProps) {
+  const reduceMotion = useReducedMotion() ?? false;
   const severity = SEVERITY[command.severity];
   const SeverityIcon = severity.icon;
   const { metrics, token } = command;
   const closeDate = formatCloseDate(metrics.referenceDate);
   const label = actionLabel(command);
   const titleId = `command-${command.id}-title`;
+  const isWarning = command.severity === 'warning';
+  const edge = isWarning ? 'shine' : featured && !reduceMotion ? 'beam' : null;
 
   return (
     <article
       aria-labelledby={titleId}
+      data-edge={edge ?? undefined}
       className={cn(
-        'group relative overflow-hidden rounded-2xl border border-border bg-card transition-colors duration-200',
-        'hover:border-border-strong hover:bg-popover',
+        'relative rounded-2xl shadow-2xl shadow-black transition-transform duration-200 ease-out',
+        'hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0',
         'has-[[data-card-link]:focus-visible]:outline-2 has-[[data-card-link]:focus-visible]:outline-offset-2 has-[[data-card-link]:focus-visible]:outline-ring',
       )}
     >
-      <span aria-hidden="true" className={cn('absolute inset-y-0 left-0 w-0.5', severity.bar)} />
+      <MagicCard
+        className="rounded-2xl"
+        gradientSize={280}
+        gradientColor={severity.glow}
+        gradientOpacity={1}
+        gradientFrom="var(--foreground)"
+        gradientTo={severity.edge}
+      >
+        <span
+          aria-hidden="true"
+          className={cn('absolute inset-y-6 left-0 w-0.5 rounded-r-full', severity.bar)}
+        />
 
-      <div className="flex flex-col gap-5 p-5 md:p-7">
-        <div className="flex items-center gap-3">
-          <span
-            className={cn(
-              'inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 font-mono text-[11px] tracking-[0.12em] uppercase',
-              severity.badge,
-            )}
+        <div className="flex flex-col gap-5 bg-linear-to-b from-foreground/5 via-transparent to-transparent p-5 md:p-7">
+          <div className="flex items-center gap-3">
+            <span
+              className={cn(
+                'inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 font-mono text-[11px] tracking-[0.12em] uppercase',
+                severity.badge,
+              )}
+            >
+              <SeverityIcon aria-hidden="true" className="size-3.5" />
+              {severity.label}
+            </span>
+            <span className="truncate text-sm text-muted-foreground">{command.assetName}</span>
+          </div>
+
+          <h3
+            id={titleId}
+            className="text-xl leading-snug font-normal tracking-[-0.02em] text-balance text-foreground md:text-2xl"
           >
-            <SeverityIcon aria-hidden="true" className="size-3.5" />
-            {severity.label}
-          </span>
-          <span className="truncate text-sm text-muted-foreground">{command.assetName}</span>
-        </div>
+            <button
+              type="button"
+              data-card-link=""
+              onClick={() => onOpen(command)}
+              className="cursor-pointer text-left outline-none after:absolute after:inset-0 after:content-['']"
+            >
+              {command.title}
+            </button>
+          </h3>
 
-        <h3
-          id={titleId}
-          className="text-xl leading-snug font-normal tracking-[-0.02em] text-balance text-foreground md:text-2xl"
+          <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-muted-foreground tabular-nums">
+              <span className="text-foreground">{token.symbol}</span>
+              <Dot />
+              <span className="text-foreground">{formatUsd(metrics.priceUsd)}</span>
+              {command.action.kind === 'buy' && metrics.premiumPct !== null ? (
+                <>
+                  <Dot />
+                  <Discount premiumPct={metrics.premiumPct} closeDate={closeDate} />
+                </>
+              ) : (
+                <>
+                  {closeDate ? (
+                    <>
+                      <Dot />
+                      <span>vs NYSE close {closeDate}</span>
+                    </>
+                  ) : null}
+                  {metrics.premiumPct !== null ? (
+                    <>
+                      <Dot />
+                      <Premium value={metrics.premiumPct} suffix="" />
+                    </>
+                  ) : null}
+                </>
+              )}
+              {metrics.reserveUsd !== null ? (
+                <>
+                  <Dot />
+                  <span>reserve {formatCompactUsd(metrics.reserveUsd)}</span>
+                </>
+              ) : null}
+            </p>
+
+            <Button
+              variant={command.action.kind === 'buy' ? 'default' : 'outline'}
+              onClick={() => onAction(command)}
+              aria-label={`${label} — ${token.symbol}`}
+              className={cn(
+                'relative h-11 min-w-11 cursor-pointer self-start px-5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:self-auto',
+                command.action.kind === 'buy'
+                  ? 'shadow-lg shadow-foreground/10'
+                  : 'bg-background/60 backdrop-blur-sm',
+              )}
+            >
+              {label}
+            </Button>
+          </div>
+        </div>
+      </MagicCard>
+
+      {edge === 'beam' ? (
+        <div
+          aria-hidden="true"
+          data-testid="command-beam"
+          className="pointer-events-none absolute inset-0 rounded-[inherit]"
         >
-          <button
-            type="button"
-            data-card-link=""
-            onClick={() => onOpen(command)}
-            className="cursor-pointer text-left outline-none after:absolute after:inset-0 after:content-['']"
-          >
-            {command.title}
-          </button>
-        </h3>
-
-        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-muted-foreground tabular-nums">
-            <span className="text-foreground">{token.symbol}</span>
-            <Dot />
-            <span className="text-foreground">{formatUsd(metrics.priceUsd)}</span>
-            {command.action.kind === 'buy' && metrics.premiumPct !== null ? (
-              <>
-                <Dot />
-                <Discount premiumPct={metrics.premiumPct} closeDate={closeDate} />
-              </>
-            ) : (
-              <>
-                {closeDate ? (
-                  <>
-                    <Dot />
-                    <span>vs NYSE close {closeDate}</span>
-                  </>
-                ) : null}
-                {metrics.premiumPct !== null ? (
-                  <>
-                    <Dot />
-                    <Premium value={metrics.premiumPct} suffix="" />
-                  </>
-                ) : null}
-              </>
-            )}
-            {metrics.reserveUsd !== null ? (
-              <>
-                <Dot />
-                <span>reserve {formatCompactUsd(metrics.reserveUsd)}</span>
-              </>
-            ) : null}
-          </p>
-
-          <Button
-            variant={command.action.kind === 'buy' ? 'default' : 'outline'}
-            onClick={() => onAction(command)}
-            aria-label={`${label} — ${token.symbol}`}
-            className="relative h-11 min-w-11 cursor-pointer self-start px-5 text-sm md:self-auto"
-          >
-            {label}
-          </Button>
+          <BorderBeam
+            size={90}
+            duration={9}
+            colorFrom="var(--foreground)"
+            colorTo="color-mix(in oklab, var(--foreground) 35%, transparent)"
+          />
         </div>
-      </div>
+      ) : null}
+      {edge === 'shine' ? (
+        <ShineBorder
+          aria-hidden="true"
+          data-testid="command-shine"
+          borderWidth={1}
+          duration={12}
+          shineColor="var(--warning)"
+        />
+      ) : null}
     </article>
   );
 });

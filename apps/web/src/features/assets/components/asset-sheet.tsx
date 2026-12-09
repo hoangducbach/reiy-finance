@@ -64,8 +64,9 @@ export function AssetSheet({
         side={isDesktop ? 'right' : 'bottom'}
         // The stock close button is 28 px; ours below meets the 44 px touch target.
         showCloseButton={false}
+        // Glass: 95% popover keeps muted text ≥ 4.5:1 over anything behind it, even a white button.
         className={cn(
-          'gap-0 border-border bg-popover p-0 font-sans',
+          'gap-0 border-border-strong bg-popover p-0 font-sans shadow-2xl shadow-black supports-backdrop-filter:bg-popover/95 supports-backdrop-filter:backdrop-blur-2xl',
           isDesktop ? 'w-full data-[side=right]:sm:max-w-lg' : 'max-h-[92dvh] rounded-t-2xl',
         )}
       >
@@ -73,7 +74,7 @@ export function AssetSheet({
           <Button
             variant="ghost"
             size="icon"
-            className="absolute top-3 right-3 z-10 size-11 cursor-pointer"
+            className="absolute top-3 right-3 z-10 size-11 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             <XIcon aria-hidden="true" />
             <span className="sr-only">Close</span>
@@ -142,7 +143,7 @@ function AssetSheetBody({
 
   return (
     <>
-      <SheetHeader className="gap-3 border-b border-border px-6 pt-6 pb-5 pr-16">
+      <SheetHeader className="gap-3 rounded-t-[inherit] border-b border-border bg-linear-to-b from-foreground/2 to-transparent px-6 pt-6 pb-5 pr-16">
         <SectionLabel>{ticker ? `${ticker} · US stock` : 'US stock'}</SectionLabel>
         <SheetTitle className="text-3xl font-light tracking-[-0.02em] text-balance">
           {name}
@@ -175,7 +176,7 @@ function AssetSheetBody({
               {!isBffError(detail.error, 'NOT_FOUND') ? (
                 <Button
                   variant="outline"
-                  className="h-11 cursor-pointer px-4"
+                  className="h-11 cursor-pointer px-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                   onClick={() => void detail.refetch()}
                 >
                   Try again
@@ -185,11 +186,23 @@ function AssetSheetBody({
           ) : detail.isPending ? (
             <div aria-busy="true" className="flex flex-col gap-2">
               <span className="sr-only">Loading tokens…</span>
-              <Skeleton className="h-[76px] w-full rounded-xl" />
-              <Skeleton className="h-[76px] w-full rounded-xl" />
+              {[0, 1].map((index) => (
+                <div
+                  key={index}
+                  className="flex h-[76px] flex-col justify-center gap-3 rounded-xl border border-border bg-linear-to-b from-card to-background px-4"
+                >
+                  <div className="flex justify-between gap-3">
+                    <Skeleton className="h-4 w-28 bg-secondary motion-reduce:animate-none" />
+                    <Skeleton className="h-4 w-16 bg-secondary motion-reduce:animate-none" />
+                  </div>
+                  <Skeleton className="h-3 w-40 self-end bg-secondary motion-reduce:animate-none" />
+                </div>
+              ))}
             </div>
           ) : options.length === 0 ? (
-            <p className="text-sm text-muted-foreground">This stock has no token on Solana yet.</p>
+            <p className="rounded-xl border border-dashed border-border-strong px-4 py-6 text-center text-sm text-muted-foreground">
+              This stock has no token on Solana yet.
+            </p>
           ) : (
             <TokenOptionList
               options={options}

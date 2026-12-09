@@ -7,6 +7,8 @@ import { formatTokenAmount } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { rawToDecimal, USDC_DECIMALS } from '../amount';
 import type { PreparedAlternative, TradeQuote, TradeSide } from '../api';
+import { TickerText } from './ticker-text';
+import { TokenCoinSlot } from './token-coin-slot';
 
 const TONE_ICON = { blocking: TriangleAlert, ok: ShieldCheck, notice: Info } as const;
 const TONE_ICON_CLASS: Record<SafetyTone, string> = {
@@ -45,21 +47,30 @@ export function TradeConfirmation({
 
   return (
     <div className={cn('flex flex-col gap-5', expired && 'opacity-60')}>
-      <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-3 rounded-xl border border-border bg-card p-4">
-        <dt className="text-sm text-muted-foreground">{side === 'buy' ? 'You pay' : 'You sell'}</dt>
-        <dd className="text-right text-base text-foreground tabular-nums">
-          {side === 'buy' ? `${usdc} USDC` : `${shares} ${chosen.symbol}`}
-        </dd>
-        <dt className="text-sm text-muted-foreground">You get about</dt>
-        <dd className="flex flex-col items-end gap-0.5 text-right">
-          <span className="text-2xl font-light tracking-[-0.02em] text-foreground tabular-nums">
-            {side === 'buy' ? `${shares} ${chosen.symbol}` : `${usdc} USDC`}
-          </span>
-          {side === 'buy' ? (
-            <span className="text-xs text-muted-foreground">{assetName} shares</span>
-          ) : null}
-        </dd>
-      </dl>
+      <div className="relative overflow-hidden rounded-2xl border border-border-strong bg-linear-to-b from-secondary to-card shadow-2xl shadow-black">
+        <TokenCoinSlot symbol={chosen.symbol} className="mx-auto mt-4" />
+        <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-3 p-4 pt-2">
+          <dt className="text-sm text-muted-foreground">
+            {side === 'buy' ? 'You pay' : 'You sell'}
+          </dt>
+          <dd className="text-right text-base text-foreground tabular-nums">
+            {side === 'buy' ? <TickerText text={usdc} unit="USDC" /> : `${shares} ${chosen.symbol}`}
+          </dd>
+          <dt className="text-sm text-muted-foreground">You get about</dt>
+          <dd className="flex flex-col items-end gap-0.5 text-right">
+            <span className="text-2xl font-light tracking-[-0.02em] text-foreground tabular-nums">
+              {side === 'buy' ? (
+                `${shares} ${chosen.symbol}`
+              ) : (
+                <TickerText text={usdc} unit="USDC" />
+              )}
+            </span>
+            {side === 'buy' ? (
+              <span className="text-xs text-muted-foreground">{assetName} shares</span>
+            ) : null}
+          </dd>
+        </dl>
+      </div>
 
       {quote.explanation ? (
         <p className="text-sm leading-relaxed text-foreground">{quote.explanation}</p>
@@ -71,7 +82,7 @@ export function TradeConfirmation({
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 font-mono text-xs text-muted-foreground tabular-nums">
         {quote.gasless ? (
-          <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-positive/12 px-2.5 tracking-[0.08em] text-positive uppercase">
+          <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-positive/25 bg-positive/12 px-2.5 tracking-[0.08em] text-positive uppercase">
             <Fuel aria-hidden="true" className="size-3.5" />0 SOL Gasless
           </span>
         ) : (
@@ -82,7 +93,10 @@ export function TradeConfirmation({
         {expiresAtMs !== null ? <Countdown expiresAtMs={expiresAtMs} expired={expired} /> : null}
       </div>
 
-      <ul aria-label="Safety" className="flex flex-col gap-2">
+      <ul
+        aria-label="Safety"
+        className="flex flex-col gap-2 rounded-xl border border-border bg-card/60 p-4"
+      >
         {describeSafety(quote.safety).map((line) => {
           const Icon = TONE_ICON[line.tone];
           return (

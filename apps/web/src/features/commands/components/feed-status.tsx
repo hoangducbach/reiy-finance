@@ -1,6 +1,7 @@
 'use client';
 
 import type { MarketSessionState } from '@reiy/core';
+import { AnimatedShinyText } from '@/components/ui/animated-shiny-text';
 import { sessionLabel } from '@/features/market/format';
 import { useNow } from '@/hooks/use-now';
 import { relativeTime } from '@/lib/format';
@@ -19,21 +20,35 @@ export function FeedStatus({
 }) {
   return (
     <div className="flex min-h-7 flex-wrap items-center gap-x-4 gap-y-2">
-      {session ? <SessionChip session={session} /> : null}
+      {session ? <SessionChip session={session} live={connection === 'live'} /> : null}
       <Freshness connection={connection} lastEventAt={lastEventAt} />
     </div>
   );
 }
 
-function SessionChip({ session }: { session: MarketSessionState }) {
+/**
+ * The session pill. While the stream is live a light sweeps across the label (it says "this is
+ * live"); the label stays legible without it (`text-foreground/85`, ~13:1 on the chip).
+ */
+function SessionChip({ session, live }: { session: MarketSessionState; live: boolean }) {
   const open = session === 'REGULAR';
+  const label = sessionLabel(session);
   return (
-    <span className="inline-flex h-7 items-center gap-2 rounded-full border border-border px-3 font-mono text-xs tracking-[0.12em] text-foreground uppercase">
+    <span className="inline-flex h-7 items-center gap-2 rounded-full border border-border-strong bg-linear-to-b from-secondary to-card px-3 font-mono text-xs tracking-[0.12em] text-foreground uppercase shadow-lg shadow-black">
       <span
         aria-hidden="true"
         className={cn('size-1.5 rounded-full', open ? 'bg-positive' : 'bg-muted-foreground')}
       />
-      {sessionLabel(session)}
+      {live ? (
+        <AnimatedShinyText
+          data-live=""
+          className="mx-0 max-w-none text-foreground/85 motion-reduce:animate-none dark:text-foreground/85"
+        >
+          {label}
+        </AnimatedShinyText>
+      ) : (
+        <span>{label}</span>
+      )}
     </span>
   );
 }

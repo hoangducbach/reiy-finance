@@ -5,10 +5,18 @@ import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as MotionModule from 'motion/react';
 import { makeCommand } from '@/features/commands/testing';
 import type { WalletSession } from '@/features/wallet/types';
 import { UNAVAILABLE_WALLET_SESSION, WalletSessionContext } from '@/features/wallet/wallet-session';
 import { AssetSheet, type AssetSheetProps } from './asset-sheet';
+
+const motionPrefs = vi.hoisted(() => ({ reduced: false }));
+
+vi.mock('motion/react', async (importOriginal) => ({
+  ...(await importOriginal<typeof MotionModule>()),
+  useReducedMotion: () => motionPrefs.reduced,
+}));
 
 const X = 'GCkWCknJ46pyPNHC9DPjTxedvjLHYJUVioxe7X5o6xa4';
 const O = 'GGfoM4FJeQ8CXTXhaWiekqRQAtYVDNAKHDdJAu8PrHtm';
@@ -125,17 +133,18 @@ function renderSheet(
     </QueryClientProvider>
   );
   const handlers = { onClose: vi.fn(), onSelectMint: vi.fn(), onTrade: vi.fn() };
-  render(
+  const element = (next: Partial<AssetSheetProps>) => (
     <AssetSheet
       assetId="sp500-tokenized-etf"
       mint={X}
       command={command}
       {...handlers}
       {...props}
-    />,
-    { wrapper },
+      {...next}
+    />
   );
-  return handlers;
+  const { rerender } = render(element({}), { wrapper });
+  return { ...handlers, rerender: (next: Partial<AssetSheetProps>) => rerender(element(next)) };
 }
 
 function tokenButton(symbol: string): HTMLElement {
@@ -143,6 +152,7 @@ function tokenButton(symbol: string): HTMLElement {
 }
 
 beforeEach(() => {
+  motionPrefs.reduced = false;
   FakeEventSource.instances = [];
   vi.stubGlobal('EventSource', FakeEventSource);
 });
@@ -241,6 +251,45 @@ describe('AssetSheet', () => {
 
     await userEvent.setup().click(tokenButton('SPYON'));
     expect(onSelectMint).toHaveBeenCalledWith(O);
+  });
+
+  it('tilts the token rows in 3D and keeps focus on a row when it becomes the selected one', async () => {
+    stubFetch(defaultRoutes);
+    const { rerender } = renderSheet();
+    await screen.findByText('$594.00');
+
+    expect(tokenButton('SPYX').hasAttribute('data-tilt')).toBe(true);
+    const ondo = tokenButton('SPYON');
+    expect(ondo.hasAttribute('data-tilt')).toBe(true);
+
+    ondo.focus();
+    rerender({ mint: O });
+    expect(ondo.getAttribute('aria-pressed')).toBe('true');
+    expect(document.activeElement).toBe(ondo);
+  });
+
+  it('keeps the token rows flat on touch screens', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(min-width: 768px)',
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    stubFetch(defaultRoutes);
+    renderSheet();
+    await screen.findByText('$594.00');
+
+    expect(tokenButton('SPYX').hasAttribute('data-tilt')).toBe(false);
+  });
+
+  it('keeps the token rows flat with reduced motion', async () => {
+    motionPrefs.reduced = true;
+    stubFetch(defaultRoutes);
+    renderSheet();
+    await screen.findByText('$594.00');
+
+    expect(tokenButton('SPYX').hasAttribute('data-tilt')).toBe(false);
+    expect(tokenButton('SPYON').hasAttribute('data-tilt')).toBe(false);
   });
 
   it('shows a read-only trade preview when wallets are not configured', async () => {
