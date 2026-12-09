@@ -418,7 +418,9 @@ export interface ReferencePriceQuote {
   priceUsd: number;
   session: MarketSessionState;
   updatedAtIso: string;
-  sourceProvider: 'finnhub_mvp' | 'pyth_pro' | 'massive_stocks';
+  sourceProvider: 'finnhub_mvp' | 'marketstack_eod' | 'pyth_pro' | 'massive_stocks';
+  /** 'last' = live/delayed last trade; 'eod_close' = close of the latest completed session. */
+  priceKind?: 'last' | 'eod_close';
 }
 
 export interface ReferencePriceAdapter {
@@ -426,7 +428,15 @@ export interface ReferencePriceAdapter {
 }
 ```
 
-- **MVP / Hackathon mode (`USE_COMMERCIAL_TRADFI_FEED=false`):** Uses the Finnhub Free API with a 60s Redis TTL cache to classify the 4 NYSE/NASDAQ trading session states in the `America/New_York` (ET) time zone.
+- **MVP / Hackathon mode (`USE_COMMERCIAL_TRADFI_FEED=false`):** The session state (4 NYSE/NASDAQ states, `America/New_York`) is computed locally from the NYSE calendar. The price comes from one of two feeds:
+  - **Marketstack v2 (preferred, `MARKETSTACK_API_KEY`).** Verified on 2026-12-09 against https://docs.apilayer.com/marketstack/docs/getting-started and the team's key:
+    - Base URL `https://api.marketstack.com/v2`; the key only goes in the `access_key` query parameter (no header), so request URLs must never be logged.
+    - The free plan serves end-of-day data only: `GET /eod/latest?symbols=A,B` works; `/intraday/latest` (any interval, also `after_hours`) and `/stockprice` answer `403 function_access_restricted`. Intervals below 15 min need the Professional plan; `/stockprice` (last trade) needs Professional too.
+    - Limits: 100 requests per month on the free plan, 5 requests per second (`429 rate_limit_reached`); a spent quota answers `429 too_many_requests`.
+    - One `/eod/latest` request accepts many symbols and counts once; unknown symbols are left out of `data`. Class shares use a hyphen (`BRK-B`).
+    - Bar fields: `symbol`, `open`, `high`, `low`, `close`, `volume`, `adj_*`, `split_factor`, `dividend`, `exchange` (MIC), `price_currency`, `date` (`2026-12-08T00:00:00+0000`).
+    - The adapter batches symbols requested within 25 ms into one request, caches each close until the next bar is due (20:00 ET on the next NYSE trading day; hourly retries while the newest bar is missing), and labels quotes `priceKind: 'eod_close'`. The UI must present them as "previous close", never as a live price.
+  - **Finnhub (`FINNHUB_API_KEY`)**, used only when no Marketstack key is set: `/quote` with a 60 s cache, `priceKind: 'last'`.
 - **Commercial mode (`USE_COMMERCIAL_TRADFI_FEED=true`):** Switch via environment variable to a commercially licensed data feed (Massive Stocks Business or Pyth Pro) without changing the data structure returned to the UI.
 
 ---
