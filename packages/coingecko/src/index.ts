@@ -20,3 +20,20 @@ export {
   walletBalanceAmount,
 } from './helpers.js';
 export type * from './types.js';
+export { backoffDelay, createOnchainPriceStream } from './stream.js';
+export type {
+  OnchainPriceStream,
+  OnchainPriceStreamOptions,
+  OnchainPriceStreamState,
+  OnchainPriceStreamStatus,
+  ReconnectOptions,
+  WebSocketConstructor,
+  WebSocketLike,
+} from './stream.js';
+export {
+  COINGECKO_WS_DEFAULT_URL,
+  ONCHAIN_SIMPLE_TOKEN_PRICE_CHANNEL,
+  ONCHAIN_SIMPLE_TOKEN_PRICE_CODE,
+  parseServerMessage,
+} from './stream-protocol.js';
+export type { OnchainPriceUpdate, ServerMessage } from './stream-protocol.js';
