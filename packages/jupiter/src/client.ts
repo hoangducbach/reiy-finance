@@ -198,8 +198,8 @@ export function isGaslessOrder(
 
 export function createJupiterClient(options: JupiterClientOptions): JupiterClient {
   const { apiKey, referral, timeoutMs } = options;
-  if (typeof apiKey !== 'string' || apiKey.trim() === '') {
-    throw new JupiterValidationError('apiKey', 'must be a non-empty string');
+  if (apiKey !== undefined && (typeof apiKey !== 'string' || apiKey.trim() === '')) {
+    throw new JupiterValidationError('apiKey', 'must be a non-empty string when set');
   }
   if (referral) validateReferral(referral);
   if (timeoutMs !== undefined && (!Number.isInteger(timeoutMs) || timeoutMs <= 0)) {
@@ -210,7 +210,8 @@ export function createJupiterClient(options: JupiterClientOptions): JupiterClien
 
   /** Removes the API key from any upstream text, should a server ever echo it. */
   function sanitize(text: string): string {
-    return text.split(apiKey).join('[redacted]').slice(0, MAX_UPSTREAM_MESSAGE_LENGTH);
+    const redacted = apiKey === undefined ? text : text.split(apiKey).join('[redacted]');
+    return redacted.slice(0, MAX_UPSTREAM_MESSAGE_LENGTH);
   }
 
   async function request(
@@ -223,7 +224,11 @@ export function createJupiterClient(options: JupiterClientOptions): JupiterClien
       response = await fetchImpl(url, {
         method: init.method,
         body: init.body,
-        headers: { ...init.headers, accept: 'application/json', 'x-api-key': apiKey },
+        headers: {
+          ...init.headers,
+          accept: 'application/json',
+          ...(apiKey !== undefined && { 'x-api-key': apiKey }),
+        },
         signal: timeoutMs !== undefined ? AbortSignal.timeout(timeoutMs) : undefined,
       });
     } catch (cause) {

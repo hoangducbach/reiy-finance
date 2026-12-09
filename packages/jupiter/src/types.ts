@@ -17,8 +17,11 @@ export interface JupiterReferralConfig {
 }
 
 export interface JupiterClientOptions {
-  /** Sent as the `x-api-key` header. Never included in errors. */
-  apiKey: string;
+  /**
+   * Sent as the `x-api-key` header when set. Never included in errors. Omit it for keyless
+   * access, which Jupiter serves at a lower rate limit.
+   */
+  apiKey?: string;
   /** Defaults to {@link JUPITER_SWAP_V2_BASE_URL}. */
   baseUrl?: string;
   referral?: JupiterReferralConfig;

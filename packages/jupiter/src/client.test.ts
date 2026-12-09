@@ -134,6 +134,14 @@ describe('createJupiterClient', () => {
     expect(() => createJupiterClient({ apiKey: API_KEY, timeoutMs: 0 })).toThrow(/timeoutMs/);
   });
 
+  it('sends no x-api-key header when no api key is set (keyless access)', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse(orderBody()));
+    await createJupiterClient({ fetch: fetchMock }).getOrder(ORDER_PARAMS);
+    const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+    expect(headers.has('x-api-key')).toBe(false);
+    expect(headers.get('accept')).toBe('application/json');
+  });
+
   it('accepts referral fee bounds 50 and 255', () => {
     expect(() =>
       createJupiterClient({ apiKey: API_KEY, referral: { account: REFERRAL, feeBps: 50 } }),
