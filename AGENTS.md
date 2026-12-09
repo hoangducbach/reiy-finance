@@ -59,6 +59,10 @@ Run from the repo root.
 | Web production build              | `npm run build -w @reiy/web`                                      |
 | End-to-end tests in Docker        | `npm run test:e2e`                                                |
 
+Behind a TLS-intercepting proxy (such as a cloud agent sandbox), pass its CA to the Docker build:
+`E2E_EXTRA_CA_CERTS=/path/to/ca-bundle.crt npm run test:e2e`. Clean up with
+`npm run test:e2e:down`.
+
 Before you say a change is done, run `npm run check` and show the result. Run `npm run test:e2e`
 too when you changed routes, the Dockerfile or upstream clients.
 

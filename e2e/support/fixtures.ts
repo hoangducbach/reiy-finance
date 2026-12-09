@@ -1,0 +1,21 @@
+/** Typed access to the fixtures the mock upstream serves. */
+import catalogJson from '../fixtures/catalog.json';
+import solanaJson from '../fixtures/solana.json';
+
+export const catalog = catalogJson;
+export const solana = solanaJson;
+
+export const USDC_MINT = solana.mints.usdc.address;
+export const XSTOCK_MINT = solana.mints.xstock.address;
+export const PAUSED_MINT = solana.mints.paused.address;
+export const UNKNOWN_MINT = solana.unknownMint;
+
+export const TRADER = solana.wallets.trader;
+export const EMPTY_WALLET = solana.wallets.empty;
+export const GASLESS_SPONSOR = solana.wallets.gaslessSponsor;
+
+/** Raw xStock balance of the trader's associated token account. */
+export const TRADER_XSTOCK_RAW = solana.tokenAccounts.find((a) => a.mint === XSTOCK_MINT)!.amount;
+
+export const RWA = catalog.rwa;
+export const ATTRIBUTION = 'Powered by CoinGecko API';

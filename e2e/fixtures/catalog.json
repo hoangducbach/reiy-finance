@@ -1,0 +1,50 @@
+{
+  "$comment": "Hand-written e2e catalog shared by the mock upstream and the tests. Mints and wallets live in solana.json.",
+  "rwa": {
+    "xstock": "nvidia-tokenized-stock",
+    "paused": "paused-corp-tokenized-stock",
+    "unknown": "e2e-no-such-rwa",
+    "rateLimited": "e2e-rate-limited",
+    "upstreamError": "e2e-upstream-error"
+  },
+  "issuers": [
+    { "id": "xstocks", "name": "xStocks" },
+    { "id": "ondo", "name": "Ondo Global Markets" },
+    { "id": "tessera", "name": "Tessera" }
+  ],
+  "prices": {
+    "xstock": "181.42",
+    "paused": "12.5",
+    "usdc": "1.0001"
+  },
+  "referencePrice": {
+    "quotes": {
+      "NVDA": {
+        "c": 181.25,
+        "d": 2.15,
+        "dp": 1.2,
+        "h": 182.9,
+        "l": 178.4,
+        "o": 179.1,
+        "pc": 179.1
+      },
+      "TSLA": {
+        "c": 402.5,
+        "d": -3.75,
+        "dp": -0.92,
+        "h": 410.2,
+        "l": 398.6,
+        "o": 406.0,
+        "pc": 406.25
+      },
+      "AAPL": { "c": 238.1, "d": 0.6, "dp": 0.25, "h": 239.0, "l": 236.8, "o": 237.4, "pc": 237.5 }
+    },
+    "unknown": "ZZZZ",
+    "rateLimited": "ZZRL",
+    "upstreamError": "ZZERR"
+  },
+  "jupiter": {
+    "usdcGaslessMinimumRaw": "10000000",
+    "failingRequestIdPrefix": "fail-"
+  }
+}

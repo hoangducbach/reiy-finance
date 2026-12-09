@@ -1,0 +1,99 @@
+# End-to-end stack: the production web image against mocked upstreams.
+#
+#   npm run test:e2e        # build, run the suite, exit with the suite's status
+#   npm run test:e2e:down   # remove containers and the network
+#
+# Behind a TLS-intercepting proxy, point E2E_EXTRA_CA_CERTS at its CA bundle (used only while
+# building, for `npm ci` and next/font): E2E_EXTRA_CA_CERTS=/path/to/ca.pem npm run test:e2e
+#
+# Every key below is an obvious dummy. Never put a real key in this file.
+name: reiy-e2e
+
+x-dummy-keys:
+  coingecko: &coingecko-key e2e-dummy-cg-key
+  finnhub: &finnhub-key e2e-dummy-finnhub-key
+  jupiter: &jupiter-key e2e-dummy-jupiter-key
+
+services:
+  # CoinGecko, Jupiter, Finnhub and Solana RPC mocks plus a request log (plain Node, no deps).
+  mock-upstream:
+    image: node:22-alpine
+    user: node
+    working_dir: /e2e
+    command: ['node', 'mock-upstream/server.mjs']
+    environment:
+      MOCK_PORT: '4010'
+    volumes:
+      - ./e2e:/e2e:ro
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:4010/__health']
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  # The BFF, built exactly like production (apps/web/Dockerfile, runner stage).
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      target: runner
+      secrets:
+        - extra_ca
+    image: reiy-web:e2e
+    environment:
+      COINGECKO_PRO_API_KEY: *coingecko-key
+      COINGECKO_BASE_URL: http://mock-upstream:4010/coingecko/api/v3
+      JUPITER_API_KEY: *jupiter-key
+      JUPITER_BASE_URL: http://mock-upstream:4010/jupiter/swap/v2
+      # Decision A (spec §4.2): no referral, so automatic gasless stays on.
+      JUPITER_REFERRAL_ACCOUNT: ''
+      SOLANA_RPC_URL: http://mock-upstream:4010/solana
+      NEXT_PUBLIC_SOLANA_CLUSTER: mainnet-beta
+      FINNHUB_API_KEY: *finnhub-key
+      FINNHUB_BASE_URL: http://mock-upstream:4010/finnhub/api/v1
+      USE_COMMERCIAL_TRADFI_FEED: 'false'
+      # No UPSTASH_* variables: the BFF uses its in-memory cache.
+      HOSTNAME: 0.0.0.0
+      PORT: '3000'
+    depends_on:
+      mock-upstream:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3000/api/health']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+  # Vitest runner: the `deps` stage of the same Dockerfile (workspace node_modules, dev deps
+  # included) with the e2e folder mounted, so no second `npm ci` and no host node_modules.
+  e2e:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      target: deps
+      secrets:
+        - extra_ca
+    image: reiy-e2e-runner:local
+    working_dir: /app
+    command: ['npx', 'vitest', 'run', '--config', 'e2e/vitest.config.ts']
+    environment:
+      BFF_URL: http://web:3000
+      MOCK_URL: http://mock-upstream:4010
+      E2E_COINGECKO_KEY: *coingecko-key
+      E2E_FINNHUB_KEY: *finnhub-key
+      E2E_JUPITER_KEY: *jupiter-key
+      CI: 'true'
+    volumes:
+      - ./e2e:/app/e2e:ro
+      # e2e/tsconfig.json extends it; vitest's transformer reads the chain.
+      - ./tsconfig.base.json:/app/tsconfig.base.json:ro
+    depends_on:
+      mock-upstream:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+
+secrets:
+  extra_ca:
+    file: ${E2E_EXTRA_CA_CERTS:-./e2e/docker/no-extra-ca.txt}
