@@ -1,11 +1,23 @@
 'use client';
 
 import type { Command, CommandSeverity } from '@reiy/core';
-import { BadgePercent, Info, TriangleAlert, type LucideIcon } from 'lucide-react';
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  BadgePercent,
+  Info,
+  TriangleAlert,
+  type LucideIcon,
+} from 'lucide-react';
 import { memo } from 'react';
 import { Premium } from '@/components/premium';
 import { Button } from '@/components/ui/button';
-import { formatCloseDate, formatCompactUsd, formatUsdAmount } from '@/features/market/format';
+import {
+  formatCloseDate,
+  formatCompactUsd,
+  formatPremiumRelative,
+  formatUsdAmount,
+} from '@/features/market/format';
 import { formatUsd } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -47,7 +59,10 @@ export function actionLabel(command: Command): string {
 
 export interface CommandCardProps {
   command: Command;
+  /** The card itself: opens the asset sheet. */
   onOpen: (command: Command) => void;
+  /** The action button: starts the trade (buy, sell) or explains (view). */
+  onAction: (command: Command) => void;
 }
 
 /**
@@ -55,7 +70,11 @@ export interface CommandCardProps {
  * line. The title is a button stretched over the card (`after:inset-0`), so the whole card opens
  * the asset sheet and stays one tab stop; the action button sits above it.
  */
-export const CommandCard = memo(function CommandCard({ command, onOpen }: CommandCardProps) {
+export const CommandCard = memo(function CommandCard({
+  command,
+  onOpen,
+  onAction,
+}: CommandCardProps) {
   const severity = SEVERITY[command.severity];
   const SeverityIcon = severity.icon;
   const { metrics, token } = command;
@@ -107,18 +126,27 @@ export const CommandCard = memo(function CommandCard({ command, onOpen }: Comman
             <span className="text-foreground">{token.symbol}</span>
             <Dot />
             <span className="text-foreground">{formatUsd(metrics.priceUsd)}</span>
-            {closeDate ? (
+            {command.action.kind === 'buy' && metrics.premiumPct !== null ? (
               <>
                 <Dot />
-                <span>vs NYSE close {closeDate}</span>
+                <Discount premiumPct={metrics.premiumPct} closeDate={closeDate} />
               </>
-            ) : null}
-            {metrics.premiumPct !== null ? (
+            ) : (
               <>
-                <Dot />
-                <Premium value={metrics.premiumPct} suffix="" />
+                {closeDate ? (
+                  <>
+                    <Dot />
+                    <span>vs NYSE close {closeDate}</span>
+                  </>
+                ) : null}
+                {metrics.premiumPct !== null ? (
+                  <>
+                    <Dot />
+                    <Premium value={metrics.premiumPct} suffix="" />
+                  </>
+                ) : null}
               </>
-            ) : null}
+            )}
             {metrics.reserveUsd !== null ? (
               <>
                 <Dot />
@@ -129,7 +157,7 @@ export const CommandCard = memo(function CommandCard({ command, onOpen }: Comman
 
           <Button
             variant={command.action.kind === 'buy' ? 'default' : 'outline'}
-            onClick={() => onOpen(command)}
+            onClick={() => onAction(command)}
             aria-label={`${label} — ${token.symbol}`}
             className="relative h-11 min-w-11 cursor-pointer self-start px-5 text-sm md:self-auto"
           >
@@ -140,6 +168,21 @@ export const CommandCard = memo(function CommandCard({ command, onOpen }: Comman
     </article>
   );
 });
+
+/**
+ * A buy command's discount is the reason to buy, not a loss: muted text with the arrow, so red
+ * stays reserved for prices that actually moved down (design-system.md §2.2).
+ */
+function Discount({ premiumPct, closeDate }: { premiumPct: number; closeDate: string | null }) {
+  const relative = formatPremiumRelative(premiumPct);
+  const Icon = premiumPct < 0 ? ArrowDownRight : ArrowUpRight;
+  return (
+    <span className="inline-flex items-center gap-0.5 text-muted-foreground">
+      {relative !== 'at' ? <Icon aria-hidden="true" className="size-3.5" /> : null}
+      {relative} {closeDate ? `NYSE close ${closeDate}` : 'close'}
+    </span>
+  );
+}
 
 function Dot() {
   return <span aria-hidden="true">·</span>;

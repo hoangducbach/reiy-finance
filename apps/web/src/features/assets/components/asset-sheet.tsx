@@ -15,14 +15,16 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
-import { formatCloseDate, formatUsdAmount } from '@/features/market/format';
+import { formatCloseDate } from '@/features/market/format';
+import type { TradeRequest } from '@/features/trade/api';
+import { SheetTradePanel } from '@/features/trade/components/sheet-trade-panel';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { isBffError } from '@/lib/api';
 import { formatUsd } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { AssetSolanaToken, TokenQuote } from '../api';
 import { useAssetDetail, useLiveTokenQuotes, useTokenSafety } from '../hooks';
-import { buildTokenOptions } from '../token-options';
+import { buildTokenOptions, type TokenOption } from '../token-options';
 import { SafetySummary } from './safety-summary';
 import { TokenOptionList } from './token-option-list';
 
@@ -35,14 +37,29 @@ export interface AssetSheetProps {
   command: Command | null;
   onClose: () => void;
   onSelectMint: (mint: string) => void;
+  /** "Review order" in the trade area: starts the trade flow. */
+  onTrade?: (request: TradeRequest, amount: string) => void;
+  /**
+   * Hide the sheet without closing it (the URL keeps it), while Privy's login modal is open: a
+   * focus-trapped sheet would block that modal's inputs.
+   */
+  suspended?: boolean;
 }
 
 /** Right-side panel on desktop, bottom sheet on mobile. Focus trap and Escape come from Radix. */
-export function AssetSheet({ assetId, mint, command, onClose, onSelectMint }: AssetSheetProps) {
+export function AssetSheet({
+  assetId,
+  mint,
+  command,
+  onClose,
+  onSelectMint,
+  onTrade = () => {},
+  suspended = false,
+}: AssetSheetProps) {
   const isDesktop = useMediaQuery('(min-width: 768px)', true);
 
   return (
-    <Sheet open={assetId !== null} onOpenChange={(open) => !open && onClose()}>
+    <Sheet open={assetId !== null && !suspended} onOpenChange={(open) => !open && onClose()}>
       <SheetContent
         side={isDesktop ? 'right' : 'bottom'}
         // The stock close button is 28 px; ours below meets the 44 px touch target.
@@ -68,6 +85,7 @@ export function AssetSheet({ assetId, mint, command, onClose, onSelectMint }: As
             mint={mint}
             command={command?.assetId === assetId ? command : null}
             onSelectMint={onSelectMint}
+            onTrade={onTrade}
           />
         ) : null}
       </SheetContent>
@@ -80,11 +98,13 @@ function AssetSheetBody({
   mint,
   command,
   onSelectMint,
+  onTrade,
 }: {
   assetId: string;
   mint: string | null;
   command: Command | null;
   onSelectMint: (mint: string) => void;
+  onTrade: (request: TradeRequest, amount: string) => void;
 }) {
   const detail = useAssetDetail(assetId);
   // An asset the market-data routes do not know (the devnet demo asset lives only in the feed)
@@ -184,10 +204,11 @@ function AssetSheetBody({
 
         <SafetySummary safety={safety} symbol={selected?.symbol ?? null} />
 
-        <TradePlaceholder
-          command={command}
-          symbol={selected?.symbol ?? null}
+        <SheetTradePanel
+          request={tradeRequest(assetId, name, command, selected)}
           blocked={safety.data?.canTrade === false}
+          safetyReady={safety.data !== undefined}
+          onReview={onTrade}
         />
       </div>
     </>
@@ -195,7 +216,33 @@ function AssetSheetBody({
 }
 
 function commandToken(command: Command): AssetSolanaToken {
-  return { symbol: command.token.symbol, solanaMint: command.token.mint };
+  return {
+    symbol: command.token.symbol,
+    issuer_details: command.token.issuerId ? { id: command.token.issuerId } : undefined,
+    solanaMint: command.token.mint,
+  };
+}
+
+/**
+ * A buy of the selected token. When it is the token of the feed's buy command, the command is
+ * prepared (fresh re-check and the best-token comparison); any other token is quoted directly.
+ */
+function tradeRequest(
+  assetId: string,
+  assetName: string,
+  command: Command | null,
+  selected: TokenOption | null,
+): TradeRequest | null {
+  if (selected === null) return null;
+  if (command?.action.kind === 'buy' && command.token.mint === selected.mint) {
+    return { kind: 'command', command };
+  }
+  return {
+    kind: 'asset',
+    assetId,
+    assetName,
+    token: { mint: selected.mint, symbol: selected.symbol, issuerId: selected.issuerId },
+  };
 }
 
 /**
@@ -216,43 +263,4 @@ function withCommandQuote(
       reserveUsd: quote?.reserveUsd ?? command.metrics.reserveUsd,
     },
   };
-}
-
-/** Where the trade panel lands next. No fake trading: the button stays disabled. */
-function TradePlaceholder({
-  command,
-  symbol,
-  blocked,
-}: {
-  command: Command | null;
-  symbol: string | null;
-  /** The safety guard blocks this token: never offer a buy, even a disabled one. */
-  blocked: boolean;
-}) {
-  const label = blocked ? 'Trading blocked' : tradeLabel(command, symbol);
-  return (
-    <section aria-labelledby="asset-trade-heading" className="flex flex-col gap-4">
-      <h3 id="asset-trade-heading" className="text-base font-medium text-foreground">
-        Trade
-      </h3>
-      <div className="flex flex-col gap-3 rounded-xl border border-dashed border-border-strong p-4">
-        <Button disabled className="h-11 w-full" aria-describedby="asset-trade-note">
-          {label}
-        </Button>
-        <p id="asset-trade-note" className="text-center text-sm text-muted-foreground">
-          {blocked
-            ? `${symbol ?? 'This token'} cannot be traded until the issuer lifts the block.`
-            : 'Trading arrives in the next step.'}
-        </p>
-      </div>
-    </section>
-  );
-}
-
-function tradeLabel(command: Command | null, symbol: string | null): string {
-  const target = symbol ? ` ${symbol}` : '';
-  if (command?.action.kind === 'sell') return `Sell half of${target || ' this token'}`;
-  const amount = formatUsdAmount(command?.action.suggestedAmountUsd);
-  if (command?.action.kind === 'buy' && amount) return `Buy ${amount} of${target || ' this token'}`;
-  return `Buy${target}`;
 }

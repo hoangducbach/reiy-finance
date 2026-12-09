@@ -6,6 +6,8 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeCommand } from '@/features/commands/testing';
+import type { WalletSession } from '@/features/wallet/types';
+import { UNAVAILABLE_WALLET_SESSION, WalletSessionContext } from '@/features/wallet/wallet-session';
 import { AssetSheet, type AssetSheetProps } from './asset-sheet';
 
 const X = 'GCkWCknJ46pyPNHC9DPjTxedvjLHYJUVioxe7X5o6xa4';
@@ -106,12 +108,23 @@ const defaultRoutes: Route = (url) => {
 
 const command = makeCommand();
 
-function renderSheet(props: Partial<AssetSheetProps> = {}) {
+const SIGNED_IN: WalletSession = {
+  ...UNAVAILABLE_WALLET_SESSION,
+  status: 'signed-in',
+  address: 'Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh',
+};
+
+function renderSheet(
+  props: Partial<AssetSheetProps> = {},
+  session: WalletSession = UNAVAILABLE_WALLET_SESSION,
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <WalletSessionContext.Provider value={session}>{children}</WalletSessionContext.Provider>
+    </QueryClientProvider>
   );
-  const handlers = { onClose: vi.fn(), onSelectMint: vi.fn() };
+  const handlers = { onClose: vi.fn(), onSelectMint: vi.fn(), onTrade: vi.fn() };
   render(
     <AssetSheet
       assetId="sp500-tokenized-etf"
@@ -230,13 +243,75 @@ describe('AssetSheet', () => {
     expect(onSelectMint).toHaveBeenCalledWith(O);
   });
 
-  it('shows the trade placeholder without a working trade button', async () => {
+  it('shows a read-only trade preview when wallets are not configured', async () => {
     stubFetch(defaultRoutes);
-    renderSheet();
+    const { onTrade } = renderSheet();
 
-    const button = await screen.findByRole('button', { name: 'Buy $20 of SPYX' });
+    const button = await screen.findByRole('button', { name: 'Wallet not configured' });
     expect((button as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText('Trading arrives in the next step.')).toBeTruthy();
+    const amount = screen.getByLabelText('Amount') as HTMLInputElement;
+    expect(amount.value).toBe('20');
+    expect(amount.readOnly).toBe(true);
+    expect(screen.getByText(/this is a preview/)).toBeTruthy();
+    expect(onTrade).not.toHaveBeenCalled();
+  });
+
+  it('reviews a buy of the command token through the command', async () => {
+    const user = userEvent.setup();
+    stubFetch(defaultRoutes);
+    const { onTrade } = renderSheet({}, SIGNED_IN);
+    await screen.findByText('OK to trade.');
+
+    const amount = screen.getByLabelText('Amount');
+    await user.clear(amount);
+    await user.type(amount, '30');
+    await user.click(screen.getByRole('button', { name: 'Review order' }));
+
+    expect(onTrade).toHaveBeenCalledWith({ kind: 'command', command }, '30');
+  });
+
+  it('quotes any other token of the asset directly, with its issuer id', async () => {
+    const user = userEvent.setup();
+    stubFetch(defaultRoutes);
+    const { onTrade } = renderSheet({ mint: O }, SIGNED_IN);
+    await screen.findByText('OK to trade.');
+
+    await user.click(screen.getByRole('button', { name: 'Review order' }));
+
+    expect(onTrade).toHaveBeenCalledWith(
+      {
+        kind: 'asset',
+        assetId: 'sp500-tokenized-etf',
+        assetName: 'S&P 500 ETF',
+        token: { mint: O, symbol: 'SPYON', issuerId: 'ondo' },
+      },
+      '20',
+    );
+  });
+
+  it('asks a signed-out user to sign in as part of the review', async () => {
+    stubFetch(defaultRoutes);
+    renderSheet({}, { ...SIGNED_IN, status: 'signed-out', address: null });
+    expect(await screen.findByRole('button', { name: 'Sign in and review' })).toBeTruthy();
+  });
+
+  it('never offers to buy the devnet demo token', async () => {
+    const demo = makeCommand({
+      assetId: 'reiy-demo',
+      assetName: 'Reiy Demo Stock (devnet)',
+      token: { mint: X, symbol: 'DEMOx', issuerId: 'reiy-demo' },
+    });
+    stubFetch((url) => (url.startsWith('/api/rwa/assets/') ? undefined : defaultRoutes(url)));
+    renderSheet({ assetId: 'reiy-demo', command: demo }, SIGNED_IN);
+
+    expect(await screen.findByRole('button', { name: 'Not for sale' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Review order' })).toBeNull();
+  });
+
+  it('hides while suspended for the wallet login, keeping its place', async () => {
+    stubFetch(defaultRoutes);
+    renderSheet({ suspended: true });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('never offers a buy while the safety guard blocks the token', async () => {
@@ -249,7 +324,9 @@ describe('AssetSheet', () => {
 
     expect(await screen.findByText('Trading is paused by the issuer.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Trading blocked' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Buy / })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: /^Buy |Review order|Wallet not configured/ }),
+    ).toBeNull();
     expect(
       screen.getByText('SPYX cannot be traded until the issuer lifts the block.'),
     ).toBeTruthy();

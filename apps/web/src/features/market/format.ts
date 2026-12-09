@@ -73,3 +73,14 @@ export function formatUsdAmount(amount: string | null | undefined): string | nul
     return null;
   }
 }
+
+/**
+ * A premium vs the close as words, for places where it is a fact rather than a price move (a
+ * buy command's discount): `-1.04` → `1.0% below`, `0.4` → `0.4% above`, `0.02` → `at`.
+ */
+export function formatPremiumRelative(premiumPct: number | null | undefined): string | null {
+  if (premiumPct === null || premiumPct === undefined || !Number.isFinite(premiumPct)) return null;
+  const rounded = Math.round(Math.abs(premiumPct) * 10) / 10;
+  if (rounded === 0) return 'at';
+  return `${rounded.toFixed(1)}% ${premiumPct < 0 ? 'below' : 'above'}`;
+}

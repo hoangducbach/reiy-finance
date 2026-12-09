@@ -1,0 +1,161 @@
+'use client';
+
+import { Fuel, Info, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { describeSafety, type SafetyTone } from '@/features/assets/safety-text';
+import { useNow } from '@/hooks/use-now';
+import { formatTokenAmount } from '@/lib/format';
+import { cn } from '@/lib/utils';
+import { rawToDecimal, USDC_DECIMALS } from '../amount';
+import type { PreparedAlternative, TradeQuote, TradeSide } from '../api';
+
+const TONE_ICON = { blocking: TriangleAlert, ok: ShieldCheck, notice: Info } as const;
+const TONE_ICON_CLASS: Record<SafetyTone, string> = {
+  blocking: 'text-warning',
+  ok: 'text-positive',
+  notice: 'text-muted-foreground',
+};
+
+export interface TradeConfirmationProps {
+  quote: TradeQuote;
+  side: TradeSide;
+  assetName: string;
+  /** Epoch ms when the quote stops being signable; `null` hides the countdown. */
+  expiresAtMs: number | null;
+  expired: boolean;
+}
+
+/**
+ * The order the user is about to sign: what they pay and get (decimal strings only, never
+ * floats), why this token, what else was compared, gasless and fee, the safety status and how
+ * long the price holds.
+ */
+export function TradeConfirmation({
+  quote,
+  side,
+  assetName,
+  expiresAtMs,
+  expired,
+}: TradeConfirmationProps) {
+  const { chosen } = quote;
+  const shares = formatTokenAmount(chosen.shares);
+  const usdc = formatTokenAmount(
+    rawToDecimal(side === 'buy' ? quote.inAmount : quote.outAmount, USDC_DECIMALS),
+    { maxDecimals: 2 },
+  );
+
+  return (
+    <div className={cn('flex flex-col gap-5', expired && 'opacity-60')}>
+      <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-3 rounded-xl border border-border bg-card p-4">
+        <dt className="text-sm text-muted-foreground">{side === 'buy' ? 'You pay' : 'You sell'}</dt>
+        <dd className="text-right text-base text-foreground tabular-nums">
+          {side === 'buy' ? `${usdc} USDC` : `${shares} ${chosen.symbol}`}
+        </dd>
+        <dt className="text-sm text-muted-foreground">You get about</dt>
+        <dd className="flex flex-col items-end gap-0.5 text-right">
+          <span className="text-2xl font-light tracking-[-0.02em] text-foreground tabular-nums">
+            {side === 'buy' ? `${shares} ${chosen.symbol}` : `${usdc} USDC`}
+          </span>
+          {side === 'buy' ? (
+            <span className="text-xs text-muted-foreground">{assetName} shares</span>
+          ) : null}
+        </dd>
+      </dl>
+
+      {quote.explanation ? (
+        <p className="text-sm leading-relaxed text-foreground">{quote.explanation}</p>
+      ) : null}
+
+      {quote.alternatives.length > 0 ? (
+        <Alternatives alternatives={quote.alternatives} chosenSymbol={chosen.symbol} />
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 font-mono text-xs text-muted-foreground tabular-nums">
+        {quote.gasless ? (
+          <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-positive/12 px-2.5 tracking-[0.08em] text-positive uppercase">
+            <Fuel aria-hidden="true" className="size-3.5" />0 SOL Gasless
+          </span>
+        ) : (
+          <span>Network fee paid in SOL</span>
+        )}
+        {quote.feeBps !== null ? <span>Fee {formatBps(quote.feeBps)}</span> : null}
+        {quote.router ? <span>Route {quote.router}</span> : null}
+        {expiresAtMs !== null ? <Countdown expiresAtMs={expiresAtMs} expired={expired} /> : null}
+      </div>
+
+      <ul aria-label="Safety" className="flex flex-col gap-2">
+        {describeSafety(quote.safety).map((line) => {
+          const Icon = TONE_ICON[line.tone];
+          return (
+            <li key={line.id} className="flex items-start gap-2.5 text-sm leading-relaxed">
+              <Icon
+                aria-hidden="true"
+                className={cn('mt-0.5 size-4 shrink-0', TONE_ICON_CLASS[line.tone])}
+              />
+              <span
+                className={line.tone === 'notice' ? 'text-muted-foreground' : 'text-foreground'}
+              >
+                {line.text}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function Alternatives({
+  alternatives,
+  chosenSymbol,
+}: {
+  alternatives: readonly PreparedAlternative[];
+  chosenSymbol: string;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="font-mono text-xs tracking-[0.16em] text-muted-foreground uppercase">
+        Also compared
+      </p>
+      <ul className="flex flex-col gap-1.5">
+        {alternatives.map((alternative) => (
+          <li
+            key={alternative.mint}
+            className="flex items-baseline justify-between gap-3 text-sm text-muted-foreground tabular-nums"
+          >
+            <span className="font-mono text-foreground">{alternative.symbol}</span>
+            <span className="text-right">{alternativeText(alternative, chosenSymbol)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function alternativeText(alternative: PreparedAlternative, chosenSymbol: string): string {
+  if (alternative.skipReason === 'ORDER_NOT_BUILDABLE') return 'No order could be built';
+  if (alternative.skipReason === 'QUOTE_FAILED' || alternative.shares === null) {
+    return 'Quote unavailable';
+  }
+  const shares = `${formatTokenAmount(alternative.shares)} ${alternative.symbol}`;
+  const advantage = alternative.chosenAdvantagePct;
+  return advantage !== null && advantage > 0
+    ? `${shares} · ${chosenSymbol} gives ${advantage.toFixed(1)}% more`
+    : shares;
+}
+
+/** Basis points as a percent: `10` → `0.10%`. */
+function formatBps(bps: number): string {
+  return `${(bps / 100).toFixed(2)}%`;
+}
+
+/** Ticks in its own leaf, so only this line re-renders every second. */
+function Countdown({ expiresAtMs, expired }: { expiresAtMs: number; expired: boolean }) {
+  const now = useNow(1000);
+  if (expired) return <span className="text-warning">Quote expired</span>;
+  const seconds = Math.max(0, Math.ceil((expiresAtMs - now) / 1000));
+  const label =
+    seconds >= 60
+      ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+      : `${seconds} s`;
+  return <span>Price held for {label}</span>;
+}

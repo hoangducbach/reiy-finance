@@ -3,6 +3,7 @@ import {
   formatCloseDate,
   formatCompactUsd,
   formatMultiplier,
+  formatPremiumRelative,
   formatUsdAmount,
   sessionLabel,
 } from './format';
@@ -67,5 +68,23 @@ describe('formatUsdAmount', () => {
     expect(formatUsdAmount(undefined)).toBeNull();
     expect(formatUsdAmount('')).toBeNull();
     expect(formatUsdAmount('abc')).toBeNull();
+  });
+});
+
+describe('formatPremiumRelative', () => {
+  it('reads a premium as words with one decimal', () => {
+    expect(formatPremiumRelative(-1)).toBe('1.0% below');
+    expect(formatPremiumRelative(-1.04)).toBe('1.0% below');
+    expect(formatPremiumRelative(0.45)).toBe('0.5% above');
+  });
+
+  it('says "at" for a premium that rounds to zero', () => {
+    expect(formatPremiumRelative(0.04)).toBe('at');
+    expect(formatPremiumRelative(-0.04)).toBe('at');
+  });
+
+  it('returns null without a value', () => {
+    expect(formatPremiumRelative(null)).toBeNull();
+    expect(formatPremiumRelative(Number.NaN)).toBeNull();
   });
 });

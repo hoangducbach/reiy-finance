@@ -15,9 +15,11 @@ const EXIT = { duration: 0.18, ease: 'easeIn' } as const;
 export function CommandList({
   feed,
   onOpen,
+  onAction,
 }: {
   feed: Pick<CommandFeed, 'loaded' | 'commands' | 'connection' | 'retry'>;
   onOpen: (command: Command) => void;
+  onAction: (command: Command) => void;
 }) {
   const { loaded, commands, connection, retry } = feed;
 
@@ -56,7 +58,7 @@ export function CommandList({
                   exit={{ opacity: 0, transition: EXIT }}
                   transition={ENTER}
                 >
-                  <CommandCard command={command} onOpen={onOpen} />
+                  <CommandCard command={command} onOpen={onOpen} onAction={onAction} />
                 </motion.li>
               ))}
             </AnimatePresence>

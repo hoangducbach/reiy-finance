@@ -17,7 +17,8 @@ asset sheet) are in place. What is done:
 - The root layout, client providers and shared helpers (section 14, tasks 1–3).
 - The UI/UX Pro Max skill in `.claude/skills/ui-ux-pro-max` for design guidance.
 
-`src/app/page.tsx` is the Command Feed home (section 14, tasks 4a and 4b).
+`src/app/page.tsx` is the Command Feed home (section 14, tasks 4a and 4b) with the trade flow
+(task 7a).
 
 ## 2. Stack
 
@@ -147,7 +148,8 @@ Live prices and mint safety come from `GET /api/stream/prices?mints=a,b` and
 One wallet layer handles both embedded wallets (email/social login) and external wallets
 (Phantom, Solflare, Backpack through Wallet Standard).
 
-Provider configuration, as wired in `src/app/providers.tsx`:
+Provider configuration, as wired in `src/features/wallet/privy-bridge.tsx` (the only module that
+imports `@privy-io/*`; see "Loading" below):
 
 ```tsx
 'use client';
@@ -168,15 +170,42 @@ import { toSolanaWalletConnectors } from '@privy-io/react-auth/solana';
 </PrivyProvider>;
 ```
 
-Trade flow:
+Loading: Privy is not part of the first load. `WalletSessionProvider`
+(`src/features/wallet/wallet-session.tsx`, mounted once by `Providers`) reaches the bridge only
+through `lazy(() => import('./privy-bridge'))`, so webpack puts the SDK in its own chunk. The
+chunk is fetched when the user signs in or starts a trade (and preloaded on hover or focus of
+the wallet button), or right after hydration for a returning user (`localStorage`
+`reiy:wallet-session`, set while a Privy session exists). The bridge mounts `PrivyProvider`
+**beside** the app, not around it, so the app tree never remounts when Privy arrives, and it
+reports the session up through callbacks. A failed load is caught by an error boundary; the next
+click tries again. Never import `@privy-io/*` anywhere else: one static import would pull the SDK
+back into the first load.
 
-1. `POST /api/swap/quote` returns a base64 unsigned transaction and `gasless`.
-2. Decode the base64 to bytes (`@solana/kit` codecs or `Uint8Array.from(atob(...))`).
-3. Sign with Privy's `useSignTransaction` from `@privy-io/react-auth/solana`
-   (`{ transaction: Uint8Array, wallet }`). **Sign only; do not send.** JupiterZ (RFQ) orders are
-   partially signed by the market maker during execute.
+Components read `useWalletSession()`: `status`, `address`, `login(): Promise<void>` (loads Privy,
+opens its login; resolves when signed in, rejects when the user leaves), `logout`,
+`signTransaction(bytes, owner): Promise<Uint8Array>` and `preload()`.
+
+Trade flow (`src/features/trade`):
+
+1. `POST /api/commands/prepare` (command actions, or the asset sheet's buy of the command's own
+   token) or `POST /api/swap/quote` (any other token in the asset sheet, `issuer` =
+   `issuer_details.id`) returns a base64 unsigned transaction and `gasless`.
+2. Decode the base64 to bytes (`features/trade/base64.ts`).
+3. Sign with Privy's `useSignTransaction()` from `@privy-io/react-auth/solana`:
+   `signTransaction({ transaction, wallet, chain: 'solana:mainnet', options })` with
+   `transaction: Uint8Array` and `options = { uiOptions: { showWalletUIs: false } }` resolves to
+   `{ signedTransaction: Uint8Array }`. `wallet` is the `ConnectedStandardSolanaWallet` from
+   `useWallets()` whose `address` is the order's `taker` (embedded or external). **Sign only; do
+   not send.** JupiterZ (RFQ) orders are partially signed by the market maker during execute.
+   Privy's own embedded-wallet screen is off because it would open under the focus-trapped
+   trade dialog; the dialog is the review step.
 4. Encode the signed bytes to base64 and `POST /api/swap/execute` with `requestId` and `taker`.
-5. Show the result: success toast with the signature link, or the `Failed` message.
+5. Show the result: success toast with the Solscan link (and invalidate `walletKeys.all(taker)`),
+   or the `Failed` message in an error toast.
+
+Radix dialogs trap focus and pointer events, which would block Privy's login modal. So the trade
+dialog stays closed (state `login`) and the asset sheet is hidden (`suspended`, its URL kept)
+while the login is open; the flow continues once the wallet address is known.
 
 Rules:
 
@@ -246,9 +275,10 @@ The skill's palettes are inputs; the colors in `design-system.md` win.
 2. **Done.** Client `Providers` (`src/app/providers.tsx`): one `QueryClient` per browser session
    from `createQueryClient()` (`src/lib/query-client.ts`: `staleTime` 30 s, no refetch on focus,
    one retry for network errors and 5xx only, mutations never retry), React Query Devtools in
-   development only, and `PrivyProvider` (section 9) when `NEXT_PUBLIC_PRIVY_APP_ID` is set.
-   Without it the app renders without Privy and warns once in development; components check
-   `useWalletAvailable()` (`src/hooks/use-wallet-available.ts`) before they call Privy hooks.
+   development only, and `WalletSessionProvider` (section 9), which loads Privy on demand when
+   `NEXT_PUBLIC_PRIVY_APP_ID` is set. Without it the session is `unavailable` and the app warns
+   once in development. `useWalletAvailable()` (`src/hooks/use-wallet-available.ts`) still says
+   whether wallets are configured.
 3. **Done.** Shared helpers:
    - `src/lib/api.ts`: `fetchJson<T>(path, init?)` returns `data`; `fetchJsonEnvelope<T>` also
      returns `attribution`. `init.json` sends a JSON body, `init.signal` aborts (the abort error
@@ -278,15 +308,18 @@ The skill's palettes are inputs; the colors in `design-system.md` win.
        marked stale) | `failed` (`EventSource` closed for good, i.e. the server refused the stream
        with a 4xx/5xx) and a user-driven `retry()`. Never polls.
      - `features/commands/components`: `CommandFeed` (container: session chip, freshness, list,
-       asset sheet), `CommandList` (skeleton, empty, reconnecting, error states; Motion layout
-       animations ≤ 300 ms with `MotionConfig reducedMotion="user"`), memoized `CommandCard`
-       (title as a stretched button so the whole card is one tab stop; one ≥ 44 px action:
-       `Buy $20` / `Sell half` / `Why?`), `FeedStatus` (NYSE session chip and an "updated n s ago"
+       asset sheet, trade dialog), `CommandList` (skeleton, empty, reconnecting, error states;
+       Motion layout animations ≤ 300 ms with `MotionConfig reducedMotion="user"`), memoized
+       `CommandCard` (title as a stretched button that opens the asset sheet, so the whole card is
+       one tab stop; one ≥ 44 px action: `Buy $20` / `Sell half` start the trade, `Why?` opens
+       the sheet). A buy command's discount reads neutrally, muted with the arrow
+       (`↘ 1.0% below NYSE close Dec 8`, `formatPremiumRelative`); red and green stay for real
+       moves such as `off_hours_gap`. `FeedStatus` (NYSE session chip and an "updated n s ago"
        hint that ticks with `useNow` in its own leaf component).
-     - `features/wallet`: `WalletSessionProvider` / `useWalletSession()` is the only code that
-       calls Privy hooks (`usePrivy`, `useWallets` from `@privy-io/react-auth/solana`). Without
-       Privy it reports `unavailable` and `WalletButton` shows a disabled "Wallet not configured"
-       button with a tooltip.
+     - `features/wallet`: `WalletSessionProvider` / `useWalletSession()` (section 9, lazy Privy),
+       `privy-bridge.tsx` (the only Privy importer), `types.ts`, `api.ts` (`walletKeys`). Without
+       Privy the session is `unavailable` and `WalletButton` shows a disabled "Wallet not
+       configured" button with a tooltip.
      - `features/market/format.ts`: `formatCompactUsd`, `formatCloseDate` (UTC, `Dec 8`),
        `formatMultiplier`, `formatUsdAmount` (decimal string, no floats), `sessionLabel`.
      - Shared: `components/section-label.tsx` (`[ LABEL ]`), `components/premium.tsx` (signed
@@ -305,13 +338,42 @@ The skill's palettes are inputs; the colors in `design-system.md` win.
        close, `Cheapest` / `Deepest` badges (only when two or more tokens compare).
      - `features/assets/safety-text.ts`: pure `describeSafety(report)` mapping every
        `TokenSafetyReport` field to a plain sentence; only blocking lines use `--warning`.
-     - `features/assets/components`: `AssetSheet`, `TokenOptionList`, `SafetySummary`, and a trade
-       placeholder (disabled button, "Trading arrives in the next step."; "Trading blocked" while
-       the guard blocks the token). An asset the market-data routes do not know (the devnet demo
-       asset) falls back to its command's token, price and reserve.
+     - `features/assets/components`: `AssetSheet`, `TokenOptionList`, `SafetySummary`, and the
+       trade area (`SheetTradePanel`, task 7a). An asset the market-data routes do not know (the
+       devnet demo asset) falls back to its command's token, price and reserve.
 5. Screener (`/api/rwa/screener`, TanStack Table + Virtual, live prices via SSE).
 6. Token detail: chart, safety panel, issuer tokens, holders (with attribution).
 7. Trade panel: buy/sell form, quote, sign, execute, toasts.
+   - **7a. Done. Trade flow (`features/trade`).** Started from a command card's action
+     (`Buy $20` → amount step → `prepare`; `Sell half` → `prepare` at once) or from the asset
+     sheet's trade area (amount → review; the command's own token goes through `prepare`, any
+     other token through `swap/quote`). Asset-sheet sells are not built yet. Modules:
+     - `amount.ts`: `checkUsdcAmount` (BFF rules: decimal string, > 0, ≤ 6 decimals; warns under
+       $10, the gasless minimum), `decimalToRaw`, `rawToDecimal` (string and bigint maths only).
+       `schemas.ts` wraps it in zod for React Hook Form.
+     - `base64.ts`: `base64ToBytes` (strict, padded, like the BFF) and `bytesToBase64`.
+     - `api.ts`: response types, `requestTradeQuote` (rejects an answer without a transaction as
+       `ORDER_NOT_BUILDABLE`, so nothing unsignable reaches the wallet), `executeTrade`,
+       `solscanTxUrl`, `isTradableAsset` (the devnet demo asset never is).
+     - `errors.ts`: `describeTradeError` maps every BFF code (with `details.reason`,
+       `details.blockReason`, `details.current`, `details.signature`) to a title, a sentence and
+       one recovery: `retry`, `edit-amount`, `see-commands` or `none`. A trade that may have
+       landed (`UPSTREAM_ERROR` with a signature, a lost connection while executing) links the
+       signature and never offers a retry. `describeSignError`, `describeExecuteFailure`.
+     - `machine.ts`: pure `tradeReducer`: `idle → [login] → [amount] → preparing → confirming →
+signing → executing → done`, with `expired` (new quote), `stale` (`COMMAND_STALE`),
+       `failed`, and a declined signature back to `confirming`. Illegal events are ignored; it
+       cannot close or restart while signing or executing; only a `confirming` quote with a
+       transaction can be signed.
+     - `use-trade-flow.ts`: runs the machine: requests (aborted on close, late answers dropped,
+       never retried), sign-in continuation, expiry 2 s before Jupiter's `expireAt` (Unix
+       seconds; a quote already expired on arrival means a wrong device clock, so its countdown
+       is dropped), sign → execute, toasts, wallet query invalidation.
+     - `components`: `TradeDialog` (one dialog for every state; buttons disabled with spinners
+       while requests run), `TradeConfirmation` (pay / get from decimal strings, explanation,
+       alternatives with skip reasons, `0 SOL Gasless`, fee, route, countdown, safety lines),
+       `AmountForm`, `SheetTradePanel` (read-only preview with "Wallet not configured" when
+       Privy is not set up; "Trading blocked" while the guard blocks the token).
 8. Landing with the 3D chrome hero.
 9. Blink share link for a token (`/api/actions/rwa/{assetId}?mint=`).
 

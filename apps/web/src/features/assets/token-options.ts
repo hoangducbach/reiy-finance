@@ -5,6 +5,8 @@ import type { AssetSolanaToken, TokenQuote } from './api';
 export interface TokenOption {
   mint: string;
   symbol: string;
+  /** CoinGecko issuer id (`issuer_details.id`), the `issuer` of a swap quote. */
+  issuerId: string | null;
   issuerName: string | null;
   priceUsd: number | null;
   reserveUsd: number | null;
@@ -31,6 +33,7 @@ export function buildTokenOptions(
     return {
       mint: token.solanaMint,
       symbol: token.symbol?.trim() || token.name?.trim() || token.solanaMint.slice(0, 4),
+      issuerId: token.issuer_details?.id?.trim() || null,
       issuerName: token.issuer_details?.name?.trim() || null,
       priceUsd,
       reserveUsd: quote?.reserveUsd ?? null,

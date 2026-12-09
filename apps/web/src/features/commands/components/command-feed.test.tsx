@@ -18,9 +18,6 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-vi.mock('@privy-io/react-auth', () => ({ usePrivy: () => ({}) }));
-vi.mock('@privy-io/react-auth/solana', () => ({ useWallets: () => ({ wallets: [] }) }));
-
 class FakeEventSource extends EventTarget {
   static instances: FakeEventSource[] = [];
   readyState = 0;
@@ -136,8 +133,12 @@ describe('CommandFeed', () => {
     expect(screen.getByRole('button', { name: 'Why? — PAUSX' })).toBeTruthy();
     expect(screen.getByText('Opportunity')).toBeTruthy();
     expect(screen.getByText('Warning')).toBeTruthy();
-    expect(screen.getByText('vs NYSE close Dec 8')).toBeTruthy();
-    expect(screen.getByText('−1.0%')).toBeTruthy();
+    // A buy command's discount reads as a neutral fact, not as a red loss.
+    const discount = screen.getByText('1.0% below NYSE close Dec 8');
+    expect(discount.className).toContain('text-muted-foreground');
+    expect(discount.className).not.toContain('text-negative');
+    expect(discount.querySelector('svg')).toBeTruthy();
+    expect(screen.queryByText('−1.0%')).toBeNull();
     expect(screen.getByText('reserve $5.0M')).toBeTruthy();
     // The session chip reads the first command's metrics.
     expect(screen.getByText('NYSE open')).toBeTruthy();
@@ -211,6 +212,57 @@ describe('CommandFeed', () => {
     const href = `/?asset=sp500-tokenized-etf&mint=${buy.token.mint}`;
     expect(router.push).toHaveBeenNthCalledWith(1, href, { scroll: false });
     expect(router.push).toHaveBeenNthCalledWith(2, href, { scroll: false });
+  });
+
+  it('keeps the signed colour for a real move vs the close', () => {
+    renderFeed();
+    const gap = makeCommand({
+      id: 'gap',
+      type: 'off_hours_gap',
+      title: 'S&P 500 ETF trades 2.0% below its last NYSE close while the market is closed',
+      action: { kind: 'view' },
+      severity: 'info',
+      metrics: { ...buy.metrics, premiumPct: -2 },
+    });
+    emit('snapshot', { commands: [gap] });
+
+    expect(screen.getByText('vs NYSE close Dec 8')).toBeTruthy();
+    expect(screen.getByText('−2.0%').closest('span')?.className).toContain('text-negative');
+  });
+
+  it('starts the trade from a buy action when signed in, without opening the sheet', async () => {
+    const user = userEvent.setup();
+    renderFeed({ ...UNAVAILABLE_WALLET_SESSION, status: 'signed-in', address: WALLET });
+    emit('snapshot', { commands: [buy] });
+
+    await user.click(screen.getByRole('button', { name: 'Buy $20 — SPYX' }));
+
+    expect(await screen.findByRole('heading', { name: 'How much to spend?' })).toBeTruthy();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('opens the wallet login from a buy action when signed out', async () => {
+    const user = userEvent.setup();
+    const login = vi.fn(() => new Promise<void>(() => {}));
+    renderFeed({ ...UNAVAILABLE_WALLET_SESSION, status: 'signed-out', login });
+    emit('snapshot', { commands: [buy] });
+
+    await user.click(screen.getByRole('button', { name: 'Buy $20 — SPYX' }));
+
+    expect(login).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('explains a "Why?" command in the sheet even when signed in', async () => {
+    const user = userEvent.setup();
+    renderFeed({ ...UNAVAILABLE_WALLET_SESSION, status: 'signed-in', address: WALLET });
+    emit('snapshot', { commands: [alert] });
+
+    await user.click(screen.getByRole('button', { name: 'Why? — PAUSX' }));
+    expect(router.push).toHaveBeenCalledWith(`/?asset=paused-corp&mint=${alert.token.mint}`, {
+      scroll: false,
+    });
   });
 
   it('reaches the card with the keyboard', async () => {
