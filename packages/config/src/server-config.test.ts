@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ServerEnv } from './server-config.js';
 import {
+  COINGECKO_DEFAULT_WS_URL,
   COINGECKO_DEMO_BASE_URL,
   COINGECKO_PRO_BASE_URL,
   ConfigError,
@@ -51,6 +52,8 @@ describe('loadServerConfig', () => {
       validEnv({
         NEXT_PUBLIC_SOLANA_CLUSTER: 'devnet',
         COINGECKO_BASE_URL: 'https://cg.example.com/api/v3/',
+        COINGECKO_WS_URL: 'wss://stream.example.com/v1',
+        SOLANA_WS_URL: 'wss://rpc.example.com/ws',
         JUPITER_BASE_URL: 'https://jup.example.com',
         JUPITER_REFERRAL_ACCOUNT: REFERRAL_ACCOUNT,
         JUPITER_REFERRAL_FEE_BPS: '100',
@@ -64,11 +67,16 @@ describe('loadServerConfig', () => {
     );
 
     expect(config).toEqual({
-      solana: { rpcUrl: SECRETS.SOLANA_RPC_URL, cluster: 'devnet' },
+      solana: {
+        rpcUrl: SECRETS.SOLANA_RPC_URL,
+        cluster: 'devnet',
+        wsUrl: 'wss://rpc.example.com/ws',
+      },
       coingecko: {
         apiKey: SECRETS.COINGECKO_PRO_API_KEY,
         keyType: 'pro',
         baseUrl: 'https://cg.example.com/api/v3',
+        wsUrl: 'wss://stream.example.com/v1',
       },
       jupiter: {
         apiKey: SECRETS.JUPITER_API_KEY,
@@ -100,6 +108,9 @@ describe('loadServerConfig', () => {
 
     expect(config.solana.cluster).toBe('mainnet-beta');
     expect(config.coingecko.baseUrl).toBe(COINGECKO_PRO_BASE_URL);
+    expect(config.coingecko.wsUrl).toBe(COINGECKO_DEFAULT_WS_URL);
+    expect(config.solana.wsUrl).toBeUndefined();
+    expect('wsUrl' in config.solana).toBe(false);
     expect(config.jupiter).toEqual({
       apiKey: SECRETS.JUPITER_API_KEY,
       baseUrl: JUPITER_DEFAULT_BASE_URL,
@@ -129,6 +140,8 @@ describe('loadServerConfig', () => {
       validEnv({
         NEXT_PUBLIC_SOLANA_CLUSTER: '',
         COINGECKO_BASE_URL: '  ',
+        COINGECKO_WS_URL: '',
+        SOLANA_WS_URL: ' ',
         JUPITER_BASE_URL: '',
         JUPITER_REFERRAL_ACCOUNT: '',
         NEXT_PUBLIC_PRIVY_APP_ID: '',
@@ -166,6 +179,7 @@ describe('loadServerConfig', () => {
         apiKey: SECRETS.COINGECKO_PRO_API_KEY,
         keyType: 'pro',
         baseUrl: COINGECKO_PRO_BASE_URL,
+        wsUrl: COINGECKO_DEFAULT_WS_URL,
       });
     });
 
@@ -180,6 +194,7 @@ describe('loadServerConfig', () => {
         apiKey: SECRETS.COINGECKO_DEMO_API_KEY,
         keyType: 'demo',
         baseUrl: COINGECKO_DEMO_BASE_URL,
+        wsUrl: COINGECKO_DEFAULT_WS_URL,
       });
     });
 
@@ -198,6 +213,31 @@ describe('loadServerConfig', () => {
     it('rejects an invalid base URL', () => {
       const error = loadError(validEnv({ COINGECKO_BASE_URL: 'not a url' }));
       expect(error.issues.map((issue) => issue.variable)).toEqual(['COINGECKO_BASE_URL']);
+    });
+
+    it('lets COINGECKO_WS_URL override the stream URL', () => {
+      const config = loadServerConfig(validEnv({ COINGECKO_WS_URL: 'ws://localhost:8080/v1' }));
+      expect(config.coingecko.wsUrl).toBe('ws://localhost:8080/v1');
+    });
+
+    it.each(['https://stream.coingecko.com/v1', 'not a url'])(
+      'rejects COINGECKO_WS_URL=%s',
+      (value) => {
+        const error = loadError(validEnv({ COINGECKO_WS_URL: value }));
+        expect(error.issues.map((issue) => issue.variable)).toEqual(['COINGECKO_WS_URL']);
+      },
+    );
+  });
+
+  describe('solana websocket', () => {
+    it('accepts a ws(s) SOLANA_WS_URL', () => {
+      const config = loadServerConfig(validEnv({ SOLANA_WS_URL: 'ws://127.0.0.1:8900' }));
+      expect(config.solana.wsUrl).toBe('ws://127.0.0.1:8900');
+    });
+
+    it.each(['https://rpc.example.com', 'nope'])('rejects SOLANA_WS_URL=%s', (value) => {
+      const error = loadError(validEnv({ SOLANA_WS_URL: value }));
+      expect(error.issues.map((issue) => issue.variable)).toEqual(['SOLANA_WS_URL']);
     });
   });
 
@@ -316,6 +356,8 @@ describe('loadServerConfig', () => {
       const invalidSecrets = {
         SOLANA_RPC_URL: 'secret-not-a-url',
         COINGECKO_BASE_URL: 'secret-bad-cg-url',
+        COINGECKO_WS_URL: 'secret-bad-cg-ws-url',
+        SOLANA_WS_URL: 'secret-bad-sol-ws-url',
         JUPITER_BASE_URL: 'secret-bad-jup-url',
         JUPITER_REFERRAL_ACCOUNT: 'secret-bad-account!',
         JUPITER_REFERRAL_FEE_BPS: 'secret-bad-fee',

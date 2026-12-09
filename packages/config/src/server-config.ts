@@ -7,11 +7,18 @@ export interface ServerConfig {
   readonly solana: {
     readonly rpcUrl: string;
     readonly cluster: SolanaCluster;
+    /** RPC WebSocket endpoint (SOLANA_WS_URL). Unset: web3.js derives it from `rpcUrl`. */
+    readonly wsUrl?: string;
   };
   readonly coingecko: {
     readonly apiKey: string;
     readonly keyType: CoinGeckoKeyType;
     readonly baseUrl: string;
+    /**
+     * Price stream endpoint (COINGECKO_WS_URL). `loadServerConfig` always sets it, defaulting to
+     * {@link COINGECKO_DEFAULT_WS_URL}; optional in the type so hand-built configs stay valid.
+     */
+    readonly wsUrl?: string;
   };
   readonly jupiter: {
     /** Optional: Jupiter serves keyless requests at a lower rate limit. */
@@ -41,6 +48,7 @@ export type ServerEnv = Record<string, string | undefined>;
 
 export const COINGECKO_PRO_BASE_URL = 'https://pro-api.coingecko.com/api/v3';
 export const COINGECKO_DEMO_BASE_URL = 'https://api.coingecko.com/api/v3';
+export const COINGECKO_DEFAULT_WS_URL = 'wss://stream.coingecko.com/v1';
 export const JUPITER_DEFAULT_BASE_URL = 'https://api.jup.ag/swap/v2';
 export const FINNHUB_DEFAULT_BASE_URL = 'https://finnhub.io/api/v1';
 export const JUPITER_REFERRAL_FEE_BPS_MIN = 50;
@@ -60,6 +68,7 @@ export class ConfigError extends Error {
 }
 
 const httpUrl = z.url({ protocol: /^https?$/ });
+const wsUrl = z.url({ protocol: /^wss?$/ });
 const clusterSchema = z.enum(['mainnet-beta', 'devnet', 'testnet', 'localnet']);
 const booleanSchema = z.enum(['true', 'false']);
 const base58PublicKey = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
@@ -121,6 +130,9 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
         `must be one of ${clusterSchema.options.join(', ')}`,
       )
     : 'mainnet-beta';
+  const solanaWsUrlRaw = read('SOLANA_WS_URL');
+  const solanaWsUrl =
+    solanaWsUrlRaw && parse('SOLANA_WS_URL', wsUrl, solanaWsUrlRaw, 'must be a ws(s) URL');
 
   // CoinGecko: the pro key wins over the demo key.
   const proKey = read('COINGECKO_PRO_API_KEY');
@@ -139,6 +151,10 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
     : keyType === 'pro'
       ? COINGECKO_PRO_BASE_URL
       : COINGECKO_DEMO_BASE_URL;
+  const coingeckoWsUrlRaw = read('COINGECKO_WS_URL');
+  const coingeckoWsUrl = coingeckoWsUrlRaw
+    ? parse('COINGECKO_WS_URL', wsUrl, coingeckoWsUrlRaw, 'must be a ws(s) URL')
+    : COINGECKO_DEFAULT_WS_URL;
 
   // Jupiter
   const jupiterApiKey = read('JUPITER_API_KEY');
@@ -213,6 +229,7 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
     !cluster ||
     !coingeckoApiKey ||
     !coingeckoBaseUrl ||
+    !coingeckoWsUrl ||
     !jupiterBaseUrl ||
     !finnhubBaseUrl
   ) {
@@ -220,11 +237,12 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
   }
 
   const config: ServerConfig = {
-    solana: { rpcUrl, cluster },
+    solana: { rpcUrl, cluster, ...(solanaWsUrl !== undefined && { wsUrl: solanaWsUrl }) },
     coingecko: {
       apiKey: coingeckoApiKey,
       keyType,
       baseUrl: stripTrailingSlash(coingeckoBaseUrl),
+      wsUrl: coingeckoWsUrl,
     },
     jupiter: {
       ...(jupiterApiKey !== undefined && { apiKey: jupiterApiKey }),
