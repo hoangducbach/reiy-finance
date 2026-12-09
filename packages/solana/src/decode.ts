@@ -10,7 +10,7 @@ import {
 import type { Mint } from '@solana/spl-token';
 import { PublicKey } from '@solana/web3.js';
 import type { DecodedMintState } from './safety.js';
-import { InvalidMintAddressError } from './errors.js';
+import { InvalidMintAddressError, NotAMintAccountError } from './errors.js';
 
 /** Raw mint account as returned by `Connection.getAccountInfo`. */
 export interface RawMintAccount {
@@ -34,8 +34,9 @@ export function parseMintAddress(mint: string): PublicKey {
 export function decodeMintAccount(mint: string, account: RawMintAccount): DecodedMintState {
   const isToken2022 = account.owner.equals(TOKEN_2022_PROGRAM_ID);
   if (!isToken2022 && !account.owner.equals(TOKEN_PROGRAM_ID)) {
-    throw new Error(
-      `Account ${mint} is not a token mint: owner ${account.owner.toBase58()} is neither the SPL Token nor the Token-2022 program`,
+    throw new NotAMintAccountError(
+      mint,
+      `owner ${account.owner.toBase58()} is neither the SPL Token nor the Token-2022 program`,
     );
   }
 
@@ -87,10 +88,10 @@ function unpackOrThrow(mint: string, account: RawMintAccount, isToken2022: boole
   } catch (err) {
     if (err instanceof InvalidMintAddressError) throw err;
     const reason = err instanceof Error ? err.name : String(err);
-    throw new Error(`Account ${mint} is not a valid mint (${reason})`, { cause: err });
+    throw new NotAMintAccountError(mint, `data is not a valid mint (${reason})`, { cause: err });
   }
   if (!decoded.isInitialized) {
-    throw new Error(`Mint ${mint} is not initialized`);
+    throw new NotAMintAccountError(mint, 'the mint is not initialized');
   }
   return decoded;
 }

@@ -3,6 +3,7 @@ import { ExtensionType, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from '@solana/
 import { PublicKey, SystemProgram } from '@solana/web3.js';
 import { describe, expect, it } from 'vitest';
 import { decodeMintAccount, parseMintAddress } from './decode.js';
+import { NotAMintAccountError } from './errors.js';
 import { InvalidMintAddressError } from './errors.js';
 import { encodeMintAccountData, fixedKey } from './test-support/encode-mint.js';
 
@@ -105,7 +106,10 @@ describe('decodeMintAccount', () => {
     const data = encodeMintAccountData({ decimals: 6 });
 
     expect(() => decodeMintAccount(MINT, { owner: SystemProgram.programId, data })).toThrow(
-      new RegExp(`${MINT}.*not a token mint`),
+      new RegExp(`${MINT} is not a token mint: owner`),
+    );
+    expect(() => decodeMintAccount(MINT, { owner: SystemProgram.programId, data })).toThrow(
+      NotAMintAccountError,
     );
   });
 
@@ -113,7 +117,7 @@ describe('decodeMintAccount', () => {
     const data = Buffer.alloc(10);
 
     expect(() => decodeMintAccount(MINT, { owner: TOKEN_PROGRAM_ID, data })).toThrow(
-      new RegExp(`${MINT} is not a valid mint`),
+      new RegExp(`${MINT} is not a token mint: data is not a valid mint`),
     );
   });
 
@@ -125,7 +129,7 @@ describe('decodeMintAccount', () => {
     data[165] = 2; // AccountType.Account
 
     expect(() => decodeMintAccount(MINT, { owner: TOKEN_2022_PROGRAM_ID, data })).toThrow(
-      new RegExp(`${MINT} is not a valid mint`),
+      new RegExp(`${MINT} is not a token mint: data is not a valid mint`),
     );
   });
 
@@ -133,7 +137,10 @@ describe('decodeMintAccount', () => {
     const data = encodeMintAccountData({ decimals: 6, isInitialized: false });
 
     expect(() => decodeMintAccount(MINT, { owner: TOKEN_PROGRAM_ID, data })).toThrow(
-      `Mint ${MINT} is not initialized`,
+      NotAMintAccountError,
+    );
+    expect(() => decodeMintAccount(MINT, { owner: TOKEN_PROGRAM_ID, data })).toThrow(
+      'the mint is not initialized',
     );
   });
 

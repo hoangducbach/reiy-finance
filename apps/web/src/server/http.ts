@@ -3,7 +3,11 @@ import { CoinGeckoInputError } from '@reiy/coingecko';
 import { IssuerPairConstraintError, UpstreamError } from '@reiy/core';
 import { JupiterValidationError } from '@reiy/jupiter';
 import { InvalidSymbolError, SymbolNotFoundError } from '@reiy/reference-price';
-import { InvalidMintAddressError, MintAccountNotFoundError } from '@reiy/solana';
+import {
+  InvalidMintAddressError,
+  MintAccountNotFoundError,
+  NotAMintAccountError,
+} from '@reiy/solana';
 import { ZodError } from 'zod';
 
 /** Stable error codes returned in `{ error: { code, message } }` bodies. */
@@ -58,6 +62,7 @@ const BAD_REQUEST_ERRORS = [
   CoinGeckoInputError,
   JupiterValidationError,
   InvalidMintAddressError,
+  NotAMintAccountError,
   InvalidSymbolError,
   IssuerPairConstraintError,
 ] as const;

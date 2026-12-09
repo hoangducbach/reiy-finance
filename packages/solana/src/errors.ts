@@ -18,3 +18,19 @@ export class MintAccountNotFoundError extends Error {
     super(`Mint account not found: ${mint}`);
   }
 }
+
+/**
+ * The account exists but is not a usable token mint: wrong owner program, not mint data, or not
+ * initialized. Usually a caller passed a wallet or token-account address instead of a mint.
+ */
+export class NotAMintAccountError extends Error {
+  override readonly name = 'NotAMintAccountError';
+
+  constructor(
+    readonly mint: string,
+    reason: string,
+    options?: { cause?: unknown },
+  ) {
+    super(`Account ${mint} is not a token mint: ${reason}`, options);
+  }
+}

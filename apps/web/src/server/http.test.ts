@@ -3,7 +3,11 @@ import { CoinGeckoInputError } from '@reiy/coingecko';
 import { IssuerPairConstraintError, UpstreamError } from '@reiy/core';
 import { JupiterValidationError } from '@reiy/jupiter';
 import { InvalidSymbolError, SymbolNotFoundError } from '@reiy/reference-price';
-import { InvalidMintAddressError, MintAccountNotFoundError } from '@reiy/solana';
+import {
+  InvalidMintAddressError,
+  MintAccountNotFoundError,
+  NotAMintAccountError,
+} from '@reiy/solana';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { ApiError, errorResponse, jsonResponse, toErrorResponse, withErrorHandling } from './http';
@@ -57,6 +61,7 @@ describe('toErrorResponse', () => {
     new CoinGeckoInputError('bad address'),
     new JupiterValidationError('rawAmount', 'must be a positive integer'),
     new InvalidMintAddressError('nope'),
+    new NotAMintAccountError('wallet', 'owner is the System program'),
     new InvalidSymbolError('A B'),
     new IssuerPairConstraintError('ondo', 'needs USDC'),
   ])('maps %o to 400 BAD_REQUEST', async (error) => {
