@@ -9,19 +9,18 @@ frontend.
 - JSON in and out. Success bodies are `{ "data": ... }`.
 - Errors are `{ "error": { "code": string, "message": string, "details"?: unknown } }`:
 
-  | Status | `code`                | When                                                                |
-  | ------ | --------------------- | ------------------------------------------------------------------- |
-  | 400    | `BAD_REQUEST`         | Invalid params or body, invalid address, invalid symbol             |
-  | 404    | `NOT_FOUND`           | Unknown mint account, unknown symbol, unknown RWA                   |
-  | 409    | `TRADE_BLOCKED`       | Token2022SafetyGuard blocked the trade (`details.blockReason`)      |
-  | 422    | `ORDER_NOT_BUILDABLE` | Jupiter quoted but returned no transaction (`details.reason`, code) |
-  | 451    | `GEO_BLOCKED`         | Swap or Actions request from the United States                      |
-
-| 409 | `COMMAND_STALE` | A picked command no longer holds (`details.reason`, `details.current`) |
-| 429 | `RATE_LIMITED` | An upstream API rate-limited us |
-| 502 | `UPSTREAM_ERROR` | An upstream API failed |
-| 500 | `CONFIG_ERROR` | Server env is invalid (message stays generic) |
-| 500 | `INTERNAL_ERROR` | Anything else (message stays generic) |
+  | Status | `code`                | When                                                                   |
+  | ------ | --------------------- | ---------------------------------------------------------------------- |
+  | 400    | `BAD_REQUEST`         | Invalid params or body, invalid address, invalid symbol                |
+  | 404    | `NOT_FOUND`           | Unknown mint account, unknown symbol, unknown RWA                      |
+  | 409    | `TRADE_BLOCKED`       | Token2022SafetyGuard blocked the trade (`details.blockReason`)         |
+  | 422    | `ORDER_NOT_BUILDABLE` | Jupiter quoted but returned no transaction (`details.reason`, code)    |
+  | 451    | `GEO_BLOCKED`         | Swap or Actions request from the United States                         |
+  | 409    | `COMMAND_STALE`       | A picked command no longer holds (`details.reason`, `details.current`) |
+  | 429    | `RATE_LIMITED`        | An upstream API rate-limited us                                        |
+  | 502    | `UPSTREAM_ERROR`      | An upstream API failed                                                 |
+  | 500    | `CONFIG_ERROR`        | Server env is invalid (message stays generic)                          |
+  | 500    | `INTERNAL_ERROR`      | Anything else (message stays generic)                                  |
 
 - Handlers live in `src/server/handlers/*` as functions of `(request, params, deps)` and are unit
   tested with fake deps. `src/app/**/route.ts` files only wire them to `getServerDeps()` through
