@@ -5,9 +5,9 @@ import {
   enforceIssuerPairConstraints,
   resolveIssuer,
 } from '@reiy/core';
-import type { TokenSafetyReport, TradeBlockReason } from '@reiy/core';
+import type { Issuer, TokenSafetyReport, TradeBlockReason } from '@reiy/core';
 import { isGaslessOrder } from '@reiy/jupiter';
-import type { JupiterOrderErrorReason } from '@reiy/jupiter';
+import type { JupiterOrder, JupiterOrderErrorReason } from '@reiy/jupiter';
 import { inspectRwaMintSafety } from '@reiy/solana';
 import { z } from 'zod';
 import type { ServerDeps } from '@/server/deps';
@@ -66,7 +66,7 @@ function badRequest(message: string): ApiError {
 }
 
 /** Buy: `amount` is USDC, converted exactly (no floats). Checked before any RPC call. */
-function buyRawAmount(amount: string): bigint {
+export function buyRawAmount(amount: string): bigint {
   if (fractionDigits(amount) > USDC_DECIMALS) {
     throw badRequest(`amount has more than ${USDC_DECIMALS} decimal places (USDC)`);
   }
@@ -76,13 +76,33 @@ function buyRawAmount(amount: string): bigint {
 }
 
 /**
+ * Raw balance of the taker's associated token account, the only account Jupiter sells from.
+ *
+ * @throws ApiError 400 when it is zero.
+ */
+export async function heldRawBalance(
+  deps: Pick<SwapQuoteDeps, 'solana'>,
+  taker: string,
+  rwaMint: string,
+  safety: Pick<TokenSafetyReport, 'isToken2022'>,
+): Promise<bigint> {
+  const rawBalance = await getTokenRawBalance(deps.solana, taker, rwaMint, {
+    isToken2022: safety.isToken2022,
+  });
+  if (rawBalance === 0n) {
+    throw badRequest('The wallet holds none of this token in its associated token account');
+  }
+  return rawBalance;
+}
+
+/**
  * Sell: `amount` is in displayed RWA units. The raw amount is derived from the live on-chain
  * balance and the active Scaled UI multiplier, rounded down and capped at the raw balance
  * (spec §2.2), so the order can never ask for more than the wallet holds.
  */
-async function sellRawAmount(
-  deps: SwapQuoteDeps,
-  body: SwapQuoteBody,
+export async function sellRawAmount(
+  deps: Pick<SwapQuoteDeps, 'solana'>,
+  body: Pick<SwapQuoteBody, 'amount' | 'taker' | 'rwaMint'>,
   safety: TokenSafetyReport,
 ): Promise<bigint> {
   if (fractionDigits(body.amount) > safety.decimals) {
@@ -93,13 +113,7 @@ async function sellRawAmount(
     throw badRequest('amount has too many significant digits');
   }
 
-  const rawBalance = await getTokenRawBalance(deps.solana, body.taker, body.rwaMint, {
-    isToken2022: safety.isToken2022,
-  });
-  if (rawBalance === 0n) {
-    throw badRequest('The wallet holds none of this token in its associated token account');
-  }
-
+  const rawBalance = await heldRawBalance(deps, body.taker, body.rwaMint, safety);
   const raw = computeSafeSellRawAmount({
     desiredUiAmount: Number(body.amount),
     rawBalance,
@@ -112,6 +126,92 @@ async function sellRawAmount(
   return raw;
 }
 
+/** `409 TRADE_BLOCKED` unless the Token2022SafetyGuard allows trading. */
+export function assertTradable(safety: TokenSafetyReport): void {
+  if (safety.canTrade) return;
+  const message =
+    safety.blockReason !== undefined
+      ? BLOCK_MESSAGES[safety.blockReason]
+      : 'This token cannot be traded right now';
+  throw new ApiError(409, 'TRADE_BLOCKED', message, { blockReason: safety.blockReason });
+}
+
+export interface SwapOrderRequest {
+  issuer: Issuer;
+  side: 'buy' | 'sell';
+  rwaMint: string;
+  rawAmount: bigint;
+  taker: string;
+}
+
+/**
+ * Asks Jupiter `/order` for one side of a USDC pair after `enforceIssuerPairConstraints`. The
+ * order may carry no transaction; see {@link orderNotBuildableError}.
+ */
+export async function requestSwapOrder(
+  deps: Pick<SwapQuoteDeps, 'jupiter'>,
+  request: SwapOrderRequest,
+): Promise<JupiterOrder> {
+  const params = enforceIssuerPairConstraints({
+    issuer: request.issuer,
+    inputMint: request.side === 'buy' ? SOLANA_USDC_MINT : request.rwaMint,
+    outputMint: request.side === 'buy' ? request.rwaMint : SOLANA_USDC_MINT,
+    rawAmount: request.rawAmount.toString(),
+    takerAddress: request.taker,
+  });
+
+  // No slippageBps (nor any other optional param): it would switch Jupiter to manual mode and
+  // turn off automatic slippage and gasless (spec §4.2).
+  return deps.jupiter.getOrder({
+    inputMint: params.inputMint,
+    outputMint: params.outputMint,
+    rawAmount: params.rawAmount,
+    taker: params.takerAddress,
+  });
+}
+
+/** `422 ORDER_NOT_BUILDABLE` for an order Jupiter quoted without a transaction. */
+export function orderNotBuildableError(order: JupiterOrder): ApiError {
+  const reason = order.error?.reason ?? 'UNKNOWN';
+  return new ApiError(422, 'ORDER_NOT_BUILDABLE', ORDER_ERROR_MESSAGES[reason], {
+    reason,
+    code: order.error?.code ?? null,
+  });
+}
+
+/** The `POST /api/swap/quote` body. */
+export interface SwapQuoteData {
+  requestId: string;
+  transaction: string;
+  inAmount: string;
+  outAmount: string;
+  gasless: boolean;
+  router: string | null;
+  feeBps: number | null;
+  expireAt: string | null;
+  safety: TokenSafetyReport;
+}
+
+/** @throws ApiError 422 when the order has no transaction. */
+export function swapQuoteData(
+  order: JupiterOrder,
+  taker: string,
+  safety: TokenSafetyReport,
+): SwapQuoteData {
+  if (order.transaction === null) throw orderNotBuildableError(order);
+  return {
+    requestId: order.requestId,
+    transaction: order.transaction,
+    inAmount: order.inAmount,
+    outAmount: order.outAmount,
+    gasless: isGaslessOrder(order, taker),
+    router: order.router,
+    feeBps: order.feeBps,
+    expireAt: order.expireAt,
+    safety,
+  };
+}
+
 /**
  * `POST /api/swap/quote`: runs the Token2022SafetyGuard, computes the raw amount and asks
  * Jupiter `/order` for an unsigned transaction. See API.md, "Swap".
@@ -121,49 +221,15 @@ export async function handleSwapQuote(request: Request, deps: SwapQuoteDeps): Pr
   const buy = body.side === 'buy' ? buyRawAmount(body.amount) : null;
 
   const safety = await inspectRwaMintSafety(deps.solana, body.rwaMint, deps.now);
-  if (!safety.canTrade) {
-    const message =
-      safety.blockReason !== undefined
-        ? BLOCK_MESSAGES[safety.blockReason]
-        : 'This token cannot be traded right now';
-    throw new ApiError(409, 'TRADE_BLOCKED', message, { blockReason: safety.blockReason });
-  }
+  assertTradable(safety);
 
   const rawAmount = buy ?? (await sellRawAmount(deps, body, safety));
-  const params = enforceIssuerPairConstraints({
+  const order = await requestSwapOrder(deps, {
     issuer: body.issuer,
-    inputMint: body.side === 'buy' ? SOLANA_USDC_MINT : body.rwaMint,
-    outputMint: body.side === 'buy' ? body.rwaMint : SOLANA_USDC_MINT,
-    rawAmount: rawAmount.toString(),
-    takerAddress: body.taker,
+    side: body.side,
+    rwaMint: body.rwaMint,
+    rawAmount,
+    taker: body.taker,
   });
-
-  // No slippageBps (nor any other optional param): it would switch Jupiter to manual mode and
-  // turn off automatic slippage and gasless (spec §4.2).
-  const order = await deps.jupiter.getOrder({
-    inputMint: params.inputMint,
-    outputMint: params.outputMint,
-    rawAmount: params.rawAmount,
-    taker: params.takerAddress,
-  });
-
-  if (order.transaction === null) {
-    const reason = order.error?.reason ?? 'UNKNOWN';
-    throw new ApiError(422, 'ORDER_NOT_BUILDABLE', ORDER_ERROR_MESSAGES[reason], {
-      reason,
-      code: order.error?.code ?? null,
-    });
-  }
-
-  return noStoreDataResponse({
-    requestId: order.requestId,
-    transaction: order.transaction,
-    inAmount: order.inAmount,
-    outAmount: order.outAmount,
-    gasless: isGaslessOrder(order, body.taker),
-    router: order.router,
-    feeBps: order.feeBps,
-    expireAt: order.expireAt,
-    safety,
-  });
+  return noStoreDataResponse(swapQuoteData(order, body.taker, safety));
 }
