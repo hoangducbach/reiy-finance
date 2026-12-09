@@ -28,6 +28,15 @@ export const GEO_BLOCKED_MESSAGE =
 
 const ACTIONS_PREFIX = '/api/actions';
 
+/**
+ * `prepare` builds the swap order of a picked command, so it is geofenced exactly like
+ * `POST /api/swap/quote` (spec §6.1, §8.4). The command stream only carries market data.
+ */
+export const COMMAND_PREPARE_PATH = '/api/commands/prepare';
+const GEOFENCED_AS_PATH: Readonly<Record<string, string>> = {
+  [COMMAND_PREPARE_PATH]: '/api/swap/quote',
+};
+
 export interface GeofenceRequest {
   method: string;
   pathname: string;
@@ -47,17 +56,19 @@ function isActionsPath(pathname: string): boolean {
  * Decides whether a request must be answered with `451`. Pure, so it is unit tested without the
  * Next.js runtime.
  *
- * - Blocked: country `US` on `/api/swap/*` or `/api/actions/*` (rules of `isGeoBlockedRequest`).
+ * - Blocked: country `US` on `/api/swap/*` or `/api/actions/*` (rules of `isGeoBlockedRequest`),
+ *   and on `/api/commands/prepare`, which is treated as a swap quote.
  * - A missing country header is not blocked (local runs, non-Vercel hosts).
  * - `OPTIONS` preflights pass even from the US: blocking them would surface as an opaque CORS
  *   failure in blink clients, while letting them through means the real GET or POST gets a
  *   readable `451` with the Actions CORS headers. The preflight itself returns no data.
  * - `/api/actions/*` gets the Actions error shape `{ message }` with the Actions CORS headers;
- *   `/api/swap/*` gets the BFF error body `{ error: { code: 'GEO_BLOCKED', message } }`.
+ *   `/api/swap/*` and `/api/commands/prepare` get the BFF error body `{ error: { code: 'GEO_BLOCKED', message } }`.
  */
 export function decideGeofence({ method, pathname, country }: GeofenceRequest): GeofenceDecision {
   if (method.toUpperCase() === 'OPTIONS') return { blocked: false };
-  if (!isGeoBlockedRequest({ country, pathname })) return { blocked: false };
+  const geofencedPath = GEOFENCED_AS_PATH[pathname] ?? pathname;
+  if (!isGeoBlockedRequest({ country, pathname: geofencedPath })) return { blocked: false };
 
   if (isActionsPath(pathname)) {
     return {

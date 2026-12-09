@@ -150,8 +150,9 @@ Actions announce `X-Action-Version: 2.2.1` (spec) and `X-Blockchain-Ids` for Sol
 
 ## Geofencing
 
-`src/middleware.ts` returns `451` for `/api/swap/*` and `/api/actions/*` when
-`x-vercel-ip-country` is `US` (any case). Swap routes get `{ error: { code: "GEO_BLOCKED" } }`;
+`src/middleware.ts` returns `451` for `/api/swap/*`, `/api/actions/*` and
+`/api/commands/prepare` when `x-vercel-ip-country` is `US` (any case). Swap and prepare routes get
+`{ error: { code: "GEO_BLOCKED" } }`;
 Actions routes get the Actions error shape and CORS headers. `OPTIONS` preflights pass through so
 Blink clients see a readable 451 on the real request instead of an opaque CORS failure. A missing
 header is not blocked.
@@ -241,14 +242,19 @@ flips are pushed on time. A report is only pushed when it differs from the previ
 
 ## Commands (Command Feed)
 
-Spec: `packages/docs/technical-specification.md` §8.
+Spec: `packages/docs/technical-specification.md` §8. Code: `src/server/commands/*`.
 
 `GET /api/stream/commands[?wallet=<address>]` (SSE). Events:
 
-- `snapshot`: `{ commands: Command[], attribution: "Powered by CoinGecko API" }`, first event.
+- `snapshot`: `{ commands: Command[], attribution: "Powered by CoinGecko API" }`, first event,
+  ranked best first (at most 5).
 - `upsert`: `{ command: Command }`, a new or changed command (same `id` replaces).
-- `remove`: `{ id: string, reason: string }`.
-- Same headers, heartbeats and `retry` hint as the other streams.
+- `remove`: `{ id: string, reason: string }`. `reason` is `TRIGGER_GONE`, `TOKEN_BLOCKED`,
+  `NO_REFERENCE`, `TOKEN_MISSING` or `RANKED_OUT` (higher-ranked commands took its slot).
+- Same headers, heartbeats, `retry` hint and cleanup as the other streams.
+- `wallet` is optional. When present it must be a base58 Solana address, else `400 BAD_REQUEST`
+  (JSON, before any stream starts). With a wallet the connection gets a personal feed: the same
+  rules plus the wallet's holdings (`take_profit`, held-token safety alerts ranked first).
 
 ```ts
 interface Command {
@@ -272,15 +278,78 @@ interface Command {
 }
 ```
 
+How the server builds the feed (one command hub per process, started by the first stream client
+and stopped when the last one leaves):
+
+- Watchlist: the top 20 stocks and ETFs by tokenized market cap (`/rwas/markets`,
+  `market_cap_desc`) with at least one Solana token (`/rwas/{id}`), at most 60 assets scanned.
+  Refreshed every 60 s together with the token prices and DEX reserves
+  (`/onchain/simple/.../token_price`, `include_total_reserve_in_usd`) and the reference closes.
+- Prices: live from the shared price hub (CoinGecko WebSocket or its REST fallback).
+- Reference: the asset's NYSE close from the reference adapter, one batched Marketstack request,
+  ticker = uppercase CoinGecko symbol. Only end-of-day closes (`priceKind: "eod_close"`) count,
+  because titles name the value "the NYSE close of {date}". With a live feed (Finnhub,
+  commercial) or a failed or unknown ticker the asset has no reference, so no buy or off-hours
+  commands.
+- Safety: live `accountSubscribe` (shared safety hub) for up to 40 display-eligible tokens
+  (reserve at least $25,000), deepest reserve first; every other token is re-read every 5 minutes.
+- Session: re-classified on every evaluation and at least every minute.
+- Every input change triggers one evaluation after a 250 ms debounce.
+- Wallet feeds: balances and PnL (`networks=solana`, the cached wallet keys that
+  `POST /api/swap/execute` invalidates) refreshed every 60 s; unrealized PnL uses the live price
+  against `average_buy_price_usd`. At most 200 wallets have a personal feed at once; further
+  wallets get the shared feed.
+
 `POST /api/commands/prepare`
 
 ```json
 { "commandId": "buy_below_reference:nvidia:Xsc9…", "amount": "20", "taker": "<wallet>" }
 ```
 
-- `200`: the `POST /api/swap/quote` body plus `chosen` (mint, issuer, shares out),
-  `alternatives` (other quoted tokens with shares out, or the reason they were skipped) and
-  `explanation` (templated sentence).
-- `409 COMMAND_STALE`: the trigger no longer holds or the token is blocked;
-  `details: { reason, current: Command | null }`.
-- Same `400`/`409 TRADE_BLOCKED`/`422`/`451` rules as `POST /api/swap/quote`; geofenced like swap.
+- Strict body. `amount` is USDC with the `POST /api/swap/quote` amount rules and is required for
+  buy commands. Sell commands ignore it: they always sell half of the position.
+- `400 BAD_REQUEST`: invalid body or command id, a `view` command (`off_hours_gap`,
+  `safety_alert`: nothing to prepare), a buy without `amount`, a sell of a position too small to
+  halve, a zero balance.
+- The command is re-checked against fresh data: the hub's snapshot of the asset when the hub runs
+  and watches it, else a fresh REST snapshot; every token of the asset goes through the
+  Token2022SafetyGuard again (fresh RPC read). Exit thresholds apply (`isCommandStillValid`).
+- `409 COMMAND_STALE` when it no longer holds:
+  `details: { reason, current: Command | null, attribution }`. `reason` is `TRIGGER_GONE`,
+  `TOKEN_BLOCKED`, `NO_REFERENCE` or `TOKEN_MISSING`; `current` is the command rebuilt from the
+  fresh data (`null` when the token is gone, or for a `take_profit` without a known PnL).
+- Buy (`buy_below_reference`): quotes the command's token and the best other display-eligible
+  token of the asset with Jupiter `/order` for the same USDC amount, in parallel (no
+  `slippageBps`, referral or `excludeRouters`: the order is executed through
+  `POST /api/swap/execute`), and returns the order of the token that yields the most shares
+  (`chooseBestQuote`, normalised by decimals and active multiplier).
+- Sell (`take_profit`): sells half of the raw balance of the taker's associated token account
+  (bigint, rounded down, never above the balance) through the swap sell path.
+- `200`:
+
+```ts
+interface CommandPrepareData extends SwapQuoteData {
+  // SwapQuoteData: the POST /api/swap/quote body (requestId, transaction, inAmount, ...).
+  commandId: string;
+  chosen: {
+    mint: string;
+    symbol: string;
+    issuerId: string | null;
+    shares: string; // displayed shares bought (buy) or sold (sell), rounded down
+    outAmount: string; // Jupiter outAmount, raw
+  };
+  alternatives: {
+    mint: string;
+    symbol: string;
+    issuerId: string | null;
+    shares: string | null;
+    chosenAdvantagePct: number | null; // % more shares the chosen token gives
+    skipReason: 'ORDER_NOT_BUILDABLE' | 'QUOTE_FAILED' | null;
+  }[]; // empty for sells
+  explanation: string | null; // e.g. "NVDAx gives 0.4% more NVIDIA shares than NVDAon for $20 after fees."; null for sells
+}
+```
+
+- Otherwise the `POST /api/swap/quote` rules: `409 TRADE_BLOCKED`, `422 ORDER_NOT_BUILDABLE`
+  (no candidate could be built; the command token's reason), `429`/`502`.
+- Geofenced like swap: `451 GEO_BLOCKED` from the US (see "Geofencing").

@@ -15,6 +15,7 @@ export type ApiErrorCode =
   | 'BAD_REQUEST'
   | 'NOT_FOUND'
   | 'TRADE_BLOCKED'
+  | 'COMMAND_STALE'
   | 'ORDER_NOT_BUILDABLE'
   | 'GEO_BLOCKED'
   | 'RATE_LIMITED'

@@ -20,5 +20,5 @@ export function middleware(request: NextRequest): NextResponse {
 }
 
 export const config = {
-  matcher: ['/api/swap/:path*', '/api/actions/:path*'],
+  matcher: ['/api/swap/:path*', '/api/actions/:path*', '/api/commands/prepare'],
 };

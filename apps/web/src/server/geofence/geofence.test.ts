@@ -34,6 +34,7 @@ describe('decideGeofence', () => {
     ['POST', '/api/swap/quote'],
     ['POST', '/api/swap/execute'],
     ['GET', '/api/swap'],
+    ['POST', '/api/commands/prepare'],
   ])('blocks %s %s from the US with the BFF error body', (method, pathname) => {
     const decision = decideGeofence({ method, pathname, country: 'US' });
     expect(decision).toEqual({
@@ -51,6 +52,10 @@ describe('decideGeofence', () => {
     ['empty header', 'POST', '/api/actions/rwa/nvidia', ''],
     ['non-matching path', 'GET', '/api/rwa/screener', 'US'],
     ['path that only shares a prefix', 'GET', '/api/swapper', 'US'],
+    ['command stream (market data only)', 'GET', '/api/stream/commands', 'US'],
+    ['other command paths', 'POST', '/api/commands/prepare/extra', 'US'],
+    ['command prepare from another country', 'POST', '/api/commands/prepare', 'DE'],
+    ['command prepare preflight from the US', 'OPTIONS', '/api/commands/prepare', 'US'],
     ['actions.json', 'GET', '/actions.json', 'US'],
     ['actions preflight from the US', 'OPTIONS', '/api/actions/rwa/nvidia', 'US'],
     ['swap preflight from the US', 'options', '/api/swap/quote', 'US'],
@@ -66,8 +71,12 @@ describe('middleware', () => {
     return new NextRequest(`https://reiy.test${path}`, { method, headers });
   }
 
-  it('matches only the swap and actions API paths', () => {
-    expect(middlewareConfig.matcher).toEqual(['/api/swap/:path*', '/api/actions/:path*']);
+  it('matches only the swap, actions and command prepare API paths', () => {
+    expect(middlewareConfig.matcher).toEqual([
+      '/api/swap/:path*',
+      '/api/actions/:path*',
+      '/api/commands/prepare',
+    ]);
   });
 
   it('returns 451 with the Actions shape and CORS headers for US Actions requests', async () => {
@@ -87,11 +96,20 @@ describe('middleware', () => {
     });
   });
 
+  it('returns 451 GEO_BLOCKED for US command prepare requests', async () => {
+    const response = middleware(request('/api/commands/prepare', 'us', 'POST'));
+    expect(response.status).toBe(451);
+    expect(await response.json()).toEqual({
+      error: { code: 'GEO_BLOCKED', message: GEO_BLOCKED_MESSAGE },
+    });
+  });
+
   it('continues for other countries, missing headers and preflights', () => {
     for (const response of [
       middleware(request('/api/swap/quote', 'FR', 'POST')),
       middleware(request('/api/actions/rwa/nvidia', null)),
       middleware(request('/api/actions/rwa/nvidia', 'US', 'OPTIONS')),
+      middleware(request('/api/commands/prepare', 'VN', 'POST')),
     ]) {
       expect(response.status).toBe(200);
       expect(response.headers.get('x-middleware-next')).toBe('1');

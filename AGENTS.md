@@ -148,13 +148,14 @@ These come from the spec. A change that breaks one is a bug, even if tests pass.
    After a successful swap, delete the taker's wallet cache keys (`invalidateWallet`).
 6. **Attribution.** Every response or UI that shows CoinGecko `/onchain/*` data carries
    "Powered by CoinGecko API" (and the GeckoTerminal logo in the UI).
-7. **Geofencing.** `/api/swap/*` and `/api/actions/*` return `451` for `x-vercel-ip-country: US`.
+7. **Geofencing.** `/api/swap/*`, `/api/actions/*` and `/api/commands/prepare` return `451` for
+   `x-vercel-ip-country: US`.
 8. **Blinks only for listed tokens.** An Actions request must name a mint that belongs to the
    CoinGecko RWA asset in the URL.
-9. **Real-time means push.** Latency-sensitive data (prices, mint safety) goes to clients over
-   SSE (`/api/stream/*`). The BFF holds the upstream WebSocket connections (CoinGecko
-   `OnchainSimpleTokenPrice`, Solana `accountSubscribe`). Do not add client-side polling for live
-   data.
+9. **Real-time means push.** Latency-sensitive data (prices, mint safety, Command Feed) goes to
+   clients over SSE (`/api/stream/*`). The BFF holds the upstream WebSocket connections
+   (CoinGecko `OnchainSimpleTokenPrice`, Solana `accountSubscribe`). Do not add client-side
+   polling for live data.
 
 ## Security
 
