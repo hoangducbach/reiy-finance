@@ -38,6 +38,9 @@ export interface ServerConfig {
   };
   readonly tradfi: {
     readonly useCommercialFeed: boolean;
+    /** MVP feed. Wins over Finnhub when both keys are set. */
+    readonly marketstackApiKey?: string;
+    readonly marketstackBaseUrl: string;
     readonly finnhubApiKey?: string;
     readonly finnhubBaseUrl: string;
     readonly commercialApiKey?: string;
@@ -51,6 +54,7 @@ export const COINGECKO_DEMO_BASE_URL = 'https://api.coingecko.com/api/v3';
 export const COINGECKO_DEFAULT_WS_URL = 'wss://stream.coingecko.com/v1';
 export const JUPITER_DEFAULT_BASE_URL = 'https://api.jup.ag/swap/v2';
 export const FINNHUB_DEFAULT_BASE_URL = 'https://finnhub.io/api/v1';
+export const MARKETSTACK_DEFAULT_BASE_URL = 'https://api.marketstack.com/v2';
 export const JUPITER_REFERRAL_FEE_BPS_MIN = 50;
 export const JUPITER_REFERRAL_FEE_BPS_MAX = 255;
 
@@ -212,9 +216,19 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
           commercialRaw,
           'must be "true" or "false"',
         ) === 'true';
-  const finnhubApiKey = useCommercialFeed
-    ? read('FINNHUB_API_KEY')
-    : readRequired('FINNHUB_API_KEY');
+  // MVP mode needs one end-of-day/quote feed: Marketstack (preferred) or Finnhub.
+  const marketstackApiKey = read('MARKETSTACK_API_KEY');
+  const finnhubApiKey = read('FINNHUB_API_KEY');
+  if (!useCommercialFeed && !marketstackApiKey && !finnhubApiKey) {
+    issues.push({
+      variable: 'MARKETSTACK_API_KEY or FINNHUB_API_KEY',
+      problem: 'one of them is required when USE_COMMERCIAL_TRADFI_FEED is false',
+    });
+  }
+  const marketstackBaseUrlRaw = read('MARKETSTACK_BASE_URL');
+  const marketstackBaseUrl = marketstackBaseUrlRaw
+    ? parse('MARKETSTACK_BASE_URL', httpUrl, marketstackBaseUrlRaw, 'must be an http(s) URL')
+    : MARKETSTACK_DEFAULT_BASE_URL;
   const finnhubBaseUrlRaw = read('FINNHUB_BASE_URL');
   const finnhubBaseUrl = finnhubBaseUrlRaw
     ? parse('FINNHUB_BASE_URL', httpUrl, finnhubBaseUrlRaw, 'must be an http(s) URL')
@@ -231,7 +245,8 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
     !coingeckoBaseUrl ||
     !coingeckoWsUrl ||
     !jupiterBaseUrl ||
-    !finnhubBaseUrl
+    !finnhubBaseUrl ||
+    !marketstackBaseUrl
   ) {
     throw new ConfigError(issues);
   }
@@ -260,6 +275,8 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
       upstashToken !== undefined && { upstash: { url: upstashUrl, token: upstashToken } }),
     tradfi: {
       useCommercialFeed,
+      ...(marketstackApiKey !== undefined && { marketstackApiKey }),
+      marketstackBaseUrl: stripTrailingSlash(marketstackBaseUrl),
       ...(finnhubApiKey !== undefined && { finnhubApiKey }),
       finnhubBaseUrl: stripTrailingSlash(finnhubBaseUrl),
       ...(commercialApiKey !== undefined && { commercialApiKey }),

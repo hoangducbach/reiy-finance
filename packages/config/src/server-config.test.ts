@@ -7,6 +7,7 @@ import {
   ConfigError,
   FINNHUB_DEFAULT_BASE_URL,
   JUPITER_DEFAULT_BASE_URL,
+  MARKETSTACK_DEFAULT_BASE_URL,
   loadServerConfig,
 } from './server-config.js';
 
@@ -92,6 +93,7 @@ describe('loadServerConfig', () => {
       tradfi: {
         useCommercialFeed: false,
         finnhubApiKey: SECRETS.FINNHUB_API_KEY,
+        marketstackBaseUrl: MARKETSTACK_DEFAULT_BASE_URL,
         finnhubBaseUrl: 'https://finnhub.example.com/api/v1',
         commercialApiKey: SECRETS.COMMERCIAL_TRADFI_API_KEY,
       },
@@ -120,6 +122,7 @@ describe('loadServerConfig', () => {
     expect(config.tradfi).toEqual({
       useCommercialFeed: false,
       finnhubApiKey: SECRETS.FINNHUB_API_KEY,
+      marketstackBaseUrl: MARKETSTACK_DEFAULT_BASE_URL,
       finnhubBaseUrl: FINNHUB_DEFAULT_BASE_URL,
     });
   });
@@ -304,6 +307,7 @@ describe('loadServerConfig', () => {
       );
       expect(config.tradfi).toEqual({
         useCommercialFeed: true,
+        marketstackBaseUrl: MARKETSTACK_DEFAULT_BASE_URL,
         finnhubBaseUrl: FINNHUB_DEFAULT_BASE_URL,
         commercialApiKey: SECRETS.COMMERCIAL_TRADFI_API_KEY,
       });
@@ -314,9 +318,29 @@ describe('loadServerConfig', () => {
       expect(error.issues.map((issue) => issue.variable)).toEqual(['COMMERCIAL_TRADFI_API_KEY']);
     });
 
-    it('fails without the Finnhub key in MVP mode', () => {
+    it('fails without a Marketstack or Finnhub key in MVP mode', () => {
       const error = loadError(validEnv({ FINNHUB_API_KEY: '' }));
-      expect(error.issues.map((issue) => issue.variable)).toEqual(['FINNHUB_API_KEY']);
+      expect(error.issues.map((issue) => issue.variable)).toEqual([
+        'MARKETSTACK_API_KEY or FINNHUB_API_KEY',
+      ]);
+    });
+
+    it('accepts a Marketstack key alone in MVP mode', () => {
+      const config = loadServerConfig(
+        validEnv({
+          FINNHUB_API_KEY: '',
+          MARKETSTACK_API_KEY: 'ms-secret',
+          MARKETSTACK_BASE_URL: 'https://ms.example.com/v2/',
+        }),
+      );
+      expect(config.tradfi.marketstackApiKey).toBe('ms-secret');
+      expect(config.tradfi.marketstackBaseUrl).toBe('https://ms.example.com/v2');
+      expect('finnhubApiKey' in config.tradfi).toBe(false);
+    });
+
+    it('rejects a MARKETSTACK_BASE_URL that is not http(s)', () => {
+      const error = loadError(validEnv({ MARKETSTACK_BASE_URL: 'ftp://ms.example.com' }));
+      expect(error.issues.map((issue) => issue.variable)).toEqual(['MARKETSTACK_BASE_URL']);
     });
 
     it.each(['TRUE', 'False', '1', 'yes', ' true'])(
@@ -335,9 +359,9 @@ describe('loadServerConfig', () => {
       expect(error.issues.map((issue) => issue.variable)).toEqual([
         'SOLANA_RPC_URL',
         'COINGECKO_PRO_API_KEY or COINGECKO_DEMO_API_KEY',
-        'FINNHUB_API_KEY',
+        'MARKETSTACK_API_KEY or FINNHUB_API_KEY',
       ]);
-      for (const name of ['SOLANA_RPC_URL', 'FINNHUB_API_KEY']) {
+      for (const name of ['SOLANA_RPC_URL', 'MARKETSTACK_API_KEY', 'FINNHUB_API_KEY']) {
         expect(error.message).toContain(name);
       }
     });

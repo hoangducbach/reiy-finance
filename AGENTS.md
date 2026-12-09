@@ -39,7 +39,7 @@ npm workspaces monorepo. The root package is `reiy`, and every package is scoped
 | `packages/solana`          | Token2022SafetyGuard: mint decoding and safety rules                                   |
 | `packages/coingecko`       | CoinGecko REST client (and price stream)                                               |
 | `packages/jupiter`         | Jupiter Swap API v2 order/execute client                                               |
-| `packages/reference-price` | US market session and Finnhub reference price                                          |
+| `packages/reference-price` | US market session and reference prices (Marketstack EOD, Finnhub)                      |
 | `packages/docs`            | Specs and docs                                                                         |
 | `e2e`                      | Docker-based end-to-end tests with mocked upstreams                                    |
 
@@ -188,7 +188,8 @@ Record anything you could not verify in the spec's "needs live confirmation" lis
 ## Environment
 
 - Copy `.env.example` to `.env.local` for local runs. Required: `SOLANA_RPC_URL`, a CoinGecko key
-  (`COINGECKO_PRO_API_KEY` or `COINGECKO_DEMO_API_KEY`), and `FINNHUB_API_KEY` (MVP price feed).
+  (`COINGECKO_PRO_API_KEY` or `COINGECKO_DEMO_API_KEY`), and a US reference price key:
+  `MARKETSTACK_API_KEY` (preferred) or `FINNHUB_API_KEY`.
   Everything else is optional.
 - Without Upstash variables the BFF uses an in-memory cache, which is fine for local runs and
   tests.

@@ -55,6 +55,10 @@ export function createServerDeps(config: ServerConfig): ServerDeps {
       useCommercialFeed: config.tradfi.useCommercialFeed,
       cache,
       finnhubBaseUrl: config.tradfi.finnhubBaseUrl,
+      marketstackBaseUrl: config.tradfi.marketstackBaseUrl,
+      ...(config.tradfi.marketstackApiKey !== undefined && {
+        marketstackApiKey: config.tradfi.marketstackApiKey,
+      }),
       ...(config.tradfi.finnhubApiKey !== undefined && {
         finnhubApiKey: config.tradfi.finnhubApiKey,
       }),
