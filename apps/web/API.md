@@ -61,9 +61,19 @@ the MVP, so the Ondo USDC-only rule always holds.
 `POST /api/swap/quote`
 
 ```json
-{ "issuer": "xstocks", "side": "buy", "rwaMint": "<mint>", "amount": "25", "taker": "<wallet>" }
+{
+  "issuer": "xstocks-ecosystem",
+  "side": "buy",
+  "rwaMint": "<mint>",
+  "amount": "25",
+  "taker": "<wallet>"
+}
 ```
 
+- `issuer`: the CoinGecko issuer id of the token (`solanaTokens[].issuer_details.id` from
+  `/api/rwa/assets/{id}`, for example `xstocks-ecosystem` or `ondo-tokenized-assets`), or a short
+  name (`xstocks`, `ondo`, `tessera`, `oro`). Any well-formed id is accepted; ids without their own
+  routing rule resolve to `other`. A malformed id is `400`.
 - `side: "buy"`: USDC → `rwaMint`, `amount` in USDC (6 decimals).
 - `side: "sell"`: `rwaMint` → USDC, `amount` in displayed RWA units (at most the mint's decimals
   places). The BFF reads the raw balance of the taker's associated token account (the only account

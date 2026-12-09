@@ -67,8 +67,7 @@ routes. No client polling and no extra realtime library.
 
 ## Open decisions
 
-- **Swap issuer field:** the quote API only accepts `xstocks | ondo | tessera | oro`, while
-  CoinGecko lists Solana tokens from more issuers (Backpack, Securitize). Proposal: accept any
-  CoinGecko issuer id and keep the USDC rule for Ondo. Needed before the trade panel is built.
+- **Swap issuer field:** resolved. The quote API accepts any CoinGecko issuer id (pass
+  `solanaTokens[].issuer_details.id`); the USDC rule for Ondo still applies.
 - **Typeface for 3D text:** `Text3D` needs a typeface JSON. Converting Geist (OFL licensed) with
   facetype.js is the plan; confirm before the hero is built.

@@ -1,9 +1,11 @@
 import {
+  ISSUER_ID_PATTERN,
   SOLANA_USDC_MINT,
   computeSafeSellRawAmount,
   enforceIssuerPairConstraints,
+  resolveIssuer,
 } from '@reiy/core';
-import type { Issuer, TokenSafetyReport, TradeBlockReason } from '@reiy/core';
+import type { TokenSafetyReport, TradeBlockReason } from '@reiy/core';
 import { isGaslessOrder } from '@reiy/jupiter';
 import type { JupiterOrderErrorReason } from '@reiy/jupiter';
 import { inspectRwaMintSafety } from '@reiy/solana';
@@ -23,13 +25,15 @@ import { noStoreDataResponse, parseJsonBody, solanaAddress } from './shared';
 
 export type SwapQuoteDeps = Pick<ServerDeps, 'solana' | 'jupiter' | 'now'>;
 
-const ISSUERS = ['xstocks', 'ondo', 'tessera', 'oro'] as const satisfies readonly Issuer[];
-
 /** Long enough for any real amount, short enough to keep bigint and regex work trivial. */
 const MAX_AMOUNT_LENGTH = 64;
 
 export const swapQuoteBodySchema = z.strictObject({
-  issuer: z.enum(ISSUERS),
+  // A CoinGecko issuer id (`solanaTokens[].issuer_details.id`) or a short name such as `ondo`.
+  issuer: z
+    .string()
+    .regex(ISSUER_ID_PATTERN, 'must be a CoinGecko issuer id such as "xstocks-ecosystem"')
+    .transform(resolveIssuer),
   side: z.enum(['buy', 'sell']),
   rwaMint: solanaAddress.refine((mint) => mint !== SOLANA_USDC_MINT, 'must not be the USDC mint'),
   amount: z

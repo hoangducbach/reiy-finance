@@ -473,6 +473,28 @@ describe('POST /api/swap/quote: Ondo', () => {
   });
 });
 
+describe('POST /api/swap/quote: issuer', () => {
+  it('applies the Ondo rule for the CoinGecko id ondo-tokenized-assets', async () => {
+    const { status } = await quote(buyBody({ issuer: 'ondo-tokenized-assets', amount: '2.5' }));
+    expect(status).toBe(200);
+    expect(orderParams()).toStrictEqual({
+      inputMint: SOLANA_USDC_MINT,
+      outputMint: RWA_MINT,
+      rawAmount: '2500000',
+      taker: TAKER,
+    });
+  });
+
+  it.each(['xstocks-ecosystem', 'backpack-securities-ecosystem', 'securitize-ecosystem'])(
+    'quotes a token of the issuer %s',
+    async (issuer) => {
+      const { status } = await quote(buyBody({ issuer, amount: '25' }));
+      expect(status).toBe(200);
+      expect(orderParams().rawAmount).toBe('25000000');
+    },
+  );
+});
+
 describe('POST /api/swap/quote: body validation', () => {
   const withoutIssuer = Object.fromEntries(
     Object.entries(buyBody()).filter(([key]) => key !== 'issuer'),
@@ -484,7 +506,9 @@ describe('POST /api/swap/quote: body validation', () => {
     ['an empty body', {}],
     ['an array body', [buyBody()]],
     ['a null body', null],
-    ['an unknown issuer', buyBody({ issuer: 'backed' })],
+    ['a malformed issuer', buyBody({ issuer: 'Backed Finance' })],
+    ['an empty issuer', buyBody({ issuer: '' })],
+    ['a numeric issuer', buyBody({ issuer: 7 })],
     ['an unknown side', buyBody({ side: 'short' })],
     ['a numeric amount', buyBody({ amount: 25 })],
     ['an exponent amount', buyBody({ amount: '1e6' })],

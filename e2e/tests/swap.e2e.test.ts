@@ -93,6 +93,22 @@ describe('POST /api/swap/quote', () => {
     expect(order?.query).toMatchObject({ inputMint: USDC_MINT, outputMint: XSTOCK_MINT });
   });
 
+  it('buy: accepts the CoinGecko issuer id ondo-tokenized-assets and routes through USDC', async () => {
+    const since = await mock.mark();
+    const response = await quote(buy('50', { issuer: 'ondo-tokenized-assets' }));
+    expect(response.status, response.text).toBe(200);
+    const [order] = await orderCalls(since);
+    expect(order?.query).toMatchObject({ inputMint: USDC_MINT, outputMint: XSTOCK_MINT });
+  });
+
+  it('buy: accepts issuers without their own rule (backpack-securities-ecosystem)', async () => {
+    const since = await mock.mark();
+    const response = await quote(buy('25', { issuer: 'backpack-securities-ecosystem' }));
+    expect(response.status, response.text).toBe(200);
+    const [order] = await orderCalls(since);
+    expect(order?.query.amount).toBe('25000000');
+  });
+
   it('sell: RWA → USDC with the raw amount from the ATA balance and the multiplier', async () => {
     const since = await mock.mark();
     const response = await quote(sell('1.5'));
@@ -167,7 +183,7 @@ describe('POST /api/swap/quote', () => {
     ['an invalid taker', buy('25', { taker: 'not-a-wallet' })],
     ['an invalid mint', buy('25', { rwaMint: 'xyz' })],
     ['the USDC mint as rwaMint', buy('25', { rwaMint: USDC_MINT })],
-    ['an unknown issuer', buy('25', { issuer: 'acme' })],
+    ['a malformed issuer', buy('25', { issuer: 'Acme Corp' })],
     ['an unknown side', buy('25', { side: 'short' })],
     ['a zero amount', buy('0')],
     ['a negative amount', buy('-5')],
