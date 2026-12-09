@@ -105,17 +105,32 @@ the MVP, so the Ondo USDC-only rule always holds.
 
 ## Solana Actions (Blinks)
 
-- `GET /actions.json` → action rules mapping `/rwa/*` to `/api/actions/rwa/*`.
+Actions announce `X-Action-Version: 2.2.1` (spec) and `X-Blockchain-Ids` for Solana mainnet.
+
+- `GET /actions.json` → action rules mapping `/rwa/*` to `/api/actions/rwa/*` and
+  `/api/actions/**` to itself. Cached `public, max-age=3600`.
 - `OPTIONS` on every Actions route → `204` with the Actions CORS headers.
 - `GET /api/actions/rwa/{assetId}?mint={MINT}` → `ActionGetResponse` with buy buttons for $25,
-  $100 and $500 USDC plus a custom `amount` input. A blocked mint returns `disabled: true` and the
-  block reason in `error.message`.
+  $100 and $500 USDC plus a custom `amount` input (max 10,000, at most 6 decimals). The icon is the
+  CoinGecko asset image.
+  - `400`: invalid asset id or mint, or a mint that is not one of the asset's Solana tokens.
+  - `404`: unknown asset. `429`/`502`: upstream failure.
+  - A blocked mint still answers `200` with `disabled: true` and the reason in `error.message`.
 - `POST /api/actions/rwa/{assetId}?mint={MINT}&amount={USDC}` with `{ "account": "<wallet>" }` →
-  `ActionPostResponse` with the unsigned Jupiter transaction (buy only, USDC input).
+  `ActionPostResponse` `{ type: "transaction", transaction, message }` with the unsigned Jupiter
+  transaction (buy only, USDC input, no referral, no `slippageBps`).
+  - `400`: bad amount (must be `> 0`, `<= 10000`, at most 6 decimals, no sign or exponent), bad
+    account, non-JSON body, or a mint that is not one of the asset's Solana tokens.
+  - `403`: the mint is blocked by the safety guard. `404`: unknown asset.
+  - `422`: Jupiter returned no transaction (for example below the gasless minimum).
+  - `429`/`502`: upstream failure.
 - Actions responses use the Actions error shape `{ "message": string }` instead of the BFF error
-  body, as the Actions spec requires, and always carry the Actions CORS headers (including on 451).
+  body, carry `Cache-Control: no-store` and always carry the Actions CORS headers (including on 451).
 
 ## Geofencing
 
-`src/middleware.ts` returns `451 GEO_BLOCKED` for `/api/swap/*` and `/api/actions/*` when
-`x-vercel-ip-country` is `US`. Actions routes get the Actions error shape and CORS headers.
+`src/middleware.ts` returns `451` for `/api/swap/*` and `/api/actions/*` when
+`x-vercel-ip-country` is `US` (any case). Swap routes get `{ error: { code: "GEO_BLOCKED" } }`;
+Actions routes get the Actions error shape and CORS headers. `OPTIONS` preflights pass through so
+Blink clients see a readable 451 on the real request instead of an opaque CORS failure. A missing
+header is not blocked.
