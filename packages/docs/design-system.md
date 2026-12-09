@@ -50,6 +50,11 @@ theme in the MVP.
 | `--primary`            | `#FFFFFF` | Primary button fill (black text on white)                     |
 | `--primary-foreground` | `#000000` | Text on primary                                               |
 
+In code the palette lives in `apps/web/src/app/globals.css` under shadcn's token names:
+`--surface-1` is `--card`, `--surface-2` is `--popover` and `--muted`, `--surface-3` is
+`--secondary` and `--accent`, and `--border-strong` is also `--input`. Use the Tailwind classes
+(`bg-card`, `text-muted-foreground`, `border-border`, `text-positive`, ...), never raw hex.
+
 Primary actions are white buttons with black text. Secondary actions are outlined with
 `--border-strong` and white text. There is no brand hue.
 
@@ -101,8 +106,8 @@ with the decimal part in `--muted-foreground` (see the price-card reference).
 ## 4. Layout and spacing
 
 - Spacing scale: Tailwind's 4px base. Prefer 4, 8, 12, 16, 24, 32, 48, 64, 96.
-- Radius: `--radius: 16px` for cards (the price-card reference), 10px for inputs and buttons,
-  999px for pills and badges.
+- Radius: `--radius: 10px` (shadcn base). Inputs and buttons use `rounded-lg` (10px), cards
+  `rounded-2xl` (18px, the price-card reference), pills and badges `rounded-full`.
 - Grid: 12 columns, max content width 1440px, 24px gutters; 4 columns on mobile.
 - Breakpoints to check: 375, 768, 1024, 1440px. No horizontal scrolling except inside data tables.
 - Landing pattern (from the skill): minimal single column, one large CTA, hero → short
