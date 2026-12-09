@@ -4,6 +4,7 @@ export { InvalidSymbolError, normalizeSymbol, SymbolNotFoundError } from './symb
 export {
   createFinnhubAdapter,
   FINNHUB_QUOTE_TTL_SECONDS,
+  FINNHUB_BASE_URL,
   FINNHUB_QUOTE_URL,
   finnhubQuoteCacheKey,
 } from './finnhub.js';

@@ -5,7 +5,8 @@ import { UpstreamError } from '@reiy/core';
 import { classifyMarketSession } from './market-session.js';
 import { normalizeSymbol, SymbolNotFoundError } from './symbol.js';
 
-export const FINNHUB_QUOTE_URL = 'https://finnhub.io/api/v1/quote';
+export const FINNHUB_BASE_URL = 'https://finnhub.io/api/v1';
+export const FINNHUB_QUOTE_URL = `${FINNHUB_BASE_URL}/quote`;
 export const FINNHUB_QUOTE_TTL_SECONDS = 60;
 const REQUEST_TIMEOUT_MS = 10_000;
 const SERVICE = 'finnhub';
@@ -15,6 +16,8 @@ export const finnhubQuoteCacheKey = (symbol: string): string => `ref:finnhub:quo
 export interface FinnhubAdapterOptions {
   apiKey: string;
   cache: Cache;
+  /** Defaults to {@link FINNHUB_BASE_URL}. Overridden in tests and local mocks. */
+  baseUrl?: string;
   fetch?: typeof fetch;
   now?: () => Date;
 }
@@ -52,9 +55,10 @@ export function createFinnhubAdapter(options: FinnhubAdapterOptions): ReferenceP
   if (!apiKey.trim()) throw new Error('Finnhub API key is required');
   const fetchImpl = options.fetch ?? fetch;
   const now = options.now ?? (() => new Date());
+  const quoteUrl = `${(options.baseUrl ?? FINNHUB_BASE_URL).replace(/\/+$/, '')}/quote`;
 
   async function loadPrice(symbol: string): Promise<CachedFinnhubPrice> {
-    const url = `${FINNHUB_QUOTE_URL}?symbol=${encodeURIComponent(symbol)}`;
+    const url = `${quoteUrl}?symbol=${encodeURIComponent(symbol)}`;
     let response: Response;
     try {
       // The key goes in a header, never in the URL, so it cannot leak via logged URLs.

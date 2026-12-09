@@ -9,6 +9,8 @@ export interface ReferencePriceAdapterOptions {
   useCommercialFeed: boolean;
   /** FINNHUB_API_KEY, required when useCommercialFeed is false. */
   finnhubApiKey?: string;
+  /** FINNHUB_BASE_URL; defaults to Finnhub's public API. */
+  finnhubBaseUrl?: string;
   /** COMMERCIAL_TRADFI_API_KEY, required when useCommercialFeed is true. */
   commercialApiKey?: string;
   commercialProvider?: CommercialProvider;
@@ -39,5 +41,11 @@ export function createReferencePriceAdapter(
   if (!apiKey) {
     throw new Error('FINNHUB_API_KEY is required when USE_COMMERCIAL_TRADFI_FEED=false');
   }
-  return createFinnhubAdapter({ apiKey, cache, fetch, now });
+  return createFinnhubAdapter({
+    apiKey,
+    cache,
+    fetch,
+    now,
+    ...(options.finnhubBaseUrl !== undefined && { baseUrl: options.finnhubBaseUrl }),
+  });
 }

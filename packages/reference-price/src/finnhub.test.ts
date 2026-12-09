@@ -82,6 +82,21 @@ describe('createFinnhubAdapter', () => {
     expect(new Headers(init?.headers).get('X-Finnhub-Token')).toBe(API_KEY);
   });
 
+  it('uses a custom base URL when given, ignoring a trailing slash', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse(AAPL_QUOTE));
+    const adapter = createFinnhubAdapter({
+      apiKey: API_KEY,
+      cache: new FakeCache(),
+      baseUrl: 'http://mock-upstream:4010/finnhub/',
+      fetch: fetchMock,
+      now: () => new Date('2026-01-12T15:00:00Z'),
+    });
+    await adapter.getQuote('AAPL');
+    expect(String(fetchMock.mock.calls[0]![0])).toBe(
+      'http://mock-upstream:4010/finnhub/quote?symbol=AAPL',
+    );
+  });
+
   it('maps the Finnhub response to a ReferencePriceQuote', async () => {
     const { adapter } = setup();
     await expect(adapter.getQuote('AAPL')).resolves.toEqual({
