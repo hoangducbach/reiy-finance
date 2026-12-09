@@ -1,4 +1,9 @@
-import type { JupiterExecuteParams, JupiterOrderParams, JupiterReferralConfig } from './types.js';
+import type {
+  JupiterExecuteParams,
+  JupiterOrderParams,
+  JupiterReferralConfig,
+  JupiterRouter,
+} from './types.js';
 
 /** A request to Jupiter was rejected locally, before any network call. */
 export class JupiterValidationError extends Error {
@@ -20,6 +25,9 @@ const U64_MAX = 18_446_744_073_709_551_615n;
 export const REFERRAL_FEE_BPS_MIN = 50;
 export const REFERRAL_FEE_BPS_MAX = 255;
 export const SLIPPAGE_BPS_MAX = 10_000;
+
+/** Router names `/order` accepts in `excludeRouters` (openapi-spec/swap/v2/swap.yaml). */
+export const JUPITER_ROUTERS: readonly JupiterRouter[] = ['metis', 'jupiterz', 'dflow', 'okx'];
 
 /** Shape check only (base58 alphabet, 32..44 chars); it does not decode the key. */
 export function isBase58Address(value: unknown): value is string {
@@ -68,6 +76,26 @@ export function validateOrderParams(params: JupiterOrderParams): void {
   assertAddress('taker', params.taker);
   if (params.slippageBps !== undefined) {
     assertIntegerInRange('slippageBps', params.slippageBps, 0, SLIPPAGE_BPS_MAX);
+  }
+  if (params.excludeRouters !== undefined) {
+    assertRouters('excludeRouters', params.excludeRouters);
+  }
+}
+
+function assertRouters(field: string, value: unknown): void {
+  if (!Array.isArray(value)) {
+    throw new JupiterValidationError(field, 'must be an array of router names');
+  }
+  for (const router of value) {
+    if (!(JUPITER_ROUTERS as readonly unknown[]).includes(router)) {
+      throw new JupiterValidationError(field, `must only contain ${JUPITER_ROUTERS.join(', ')}`);
+    }
+  }
+  if (new Set(value).size !== value.length) {
+    throw new JupiterValidationError(field, 'must not repeat a router');
+  }
+  if (value.length === JUPITER_ROUTERS.length) {
+    throw new JupiterValidationError(field, 'must leave at least one router');
   }
 }
 

@@ -70,6 +70,9 @@ export function buildOrderUrl(
   if (params.slippageBps !== undefined) {
     query.set('slippageBps', String(params.slippageBps));
   }
+  if (params.excludeRouters !== undefined && params.excludeRouters.length > 0) {
+    query.set('excludeRouters', params.excludeRouters.join(','));
+  }
   if (referral) {
     query.set('referralAccount', referral.account);
     query.set('referralFee', String(referral.feeBps));

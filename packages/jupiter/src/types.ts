@@ -40,6 +40,12 @@ export interface JupiterOrderParams {
   taker: string;
   /** Integer 0..10000. When omitted Jupiter picks slippage automatically (RTSE). */
   slippageBps?: number;
+  /**
+   * Routers Jupiter must not use, sent as the comma-separated `excludeRouters` query param.
+   * Excluding `jupiterz` keeps RFQ market makers out, whose quotes always need the market maker's
+   * signature at `/execute`. Omit it (or pass an empty list) to let every router compete.
+   */
+  excludeRouters?: readonly JupiterRouter[];
 }
 
 /**

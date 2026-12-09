@@ -108,6 +108,23 @@ describe('buildOrderUrl', () => {
     expect(withReferral.searchParams.get('referralAccount')).toBe(REFERRAL);
     expect(withReferral.searchParams.get('referralFee')).toBe('50');
   });
+
+  it('sends excludeRouters as one comma-separated param, and omits it when empty', () => {
+    const excluded = new URL(
+      buildOrderUrl('https://api.jup.ag/swap/v2', {
+        ...ORDER_PARAMS,
+        excludeRouters: ['jupiterz', 'dflow'],
+      }),
+    );
+    expect(excluded.searchParams.getAll('excludeRouters')).toEqual(['jupiterz,dflow']);
+
+    for (const excludeRouters of [undefined, []]) {
+      const url = new URL(
+        buildOrderUrl('https://api.jup.ag/swap/v2', { ...ORDER_PARAMS, excludeRouters }),
+      );
+      expect(url.searchParams.has('excludeRouters')).toBe(false);
+    }
+  });
 });
 
 describe('createJupiterClient', () => {
@@ -191,6 +208,12 @@ describe('getOrder', () => {
     expect(call().url.searchParams.get('referralFee')).toBe('100');
   });
 
+  it('sends excludeRouters when given', async () => {
+    const { client, call } = setup(jsonResponse(orderBody()));
+    await client.getOrder({ ...ORDER_PARAMS, excludeRouters: ['jupiterz'] });
+    expect(call().url.searchParams.get('excludeRouters')).toBe('jupiterz');
+  });
+
   it('normalizes a buildable order', async () => {
     const { client } = setup(jsonResponse(orderBody()));
     const order = await client.getOrder(ORDER_PARAMS);
@@ -265,6 +288,20 @@ describe('getOrder', () => {
       [{ slippageBps: 10001 }, /slippageBps/],
       [{ slippageBps: 1.5 }, /slippageBps/],
       [{ slippageBps: Number.NaN }, /slippageBps/],
+      [
+        { excludeRouters: ['raydium'] as unknown as JupiterOrderParams['excludeRouters'] },
+        /excludeRouters/,
+      ],
+      [
+        { excludeRouters: ['JupiterZ'] as unknown as JupiterOrderParams['excludeRouters'] },
+        /excludeRouters/,
+      ],
+      [
+        { excludeRouters: 'jupiterz' as unknown as JupiterOrderParams['excludeRouters'] },
+        /excludeRouters/,
+      ],
+      [{ excludeRouters: ['jupiterz', 'jupiterz'] }, /must not repeat/],
+      [{ excludeRouters: ['metis', 'jupiterz', 'dflow', 'okx'] }, /at least one router/],
     ];
     for (const [override, pattern] of bad) {
       await expect(client.getOrder({ ...ORDER_PARAMS, ...override })).rejects.toThrow(pattern);

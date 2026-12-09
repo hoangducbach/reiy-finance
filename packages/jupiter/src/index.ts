@@ -10,6 +10,7 @@ export {
 } from './client.js';
 export { EXECUTE_CODE_DESCRIPTIONS, describeExecuteCode, orderErrorReason } from './codes.js';
 export {
+  JUPITER_ROUTERS,
   JupiterValidationError,
   REFERRAL_FEE_BPS_MAX,
   REFERRAL_FEE_BPS_MIN,
