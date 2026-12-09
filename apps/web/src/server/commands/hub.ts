@@ -20,6 +20,8 @@ import type {
 import { classifyMarketSession } from '@reiy/reference-price';
 import type { PriceHub, PriceSubscription, PriceTick } from '@/server/streams/prices';
 import type { SafetyHub, SafetySubscription } from '@/server/streams/safety';
+import { DEMO_ASSET_ID, demoAssetSnapshot } from './demo';
+import type { DemoAssetSettings } from './demo';
 import { loadWalletPositions, toHoldings } from './holdings';
 import type { WalletPosition } from './holdings';
 import { loadReference, parseUsd, toAssetSnapshot } from './snapshot';
@@ -113,6 +115,12 @@ export interface CommandHubOptions {
   inspectSafety: (mint: string) => Promise<TokenSafetyReport>;
   /** Milliseconds since the epoch. */
   now: () => number;
+  /**
+   * Hackathon devnet demo (DEMO_ASSET_MINT): one fixed asset added to every evaluation and ranked
+   * first. Its safety comes live from `safetyHub`, a safety hub on a devnet Connection, so
+   * pausing the mint turns its buy command into a safety alert. Never priced through CoinGecko.
+   */
+  demo?: { settings: DemoAssetSettings; safetyHub: Pick<SafetyHub, 'subscribe'> };
   settings?: Partial<CommandHubSettings>;
   log?: (message: string) => void;
 }
@@ -169,9 +177,12 @@ function setOrDelete(map: Map<string, number>, key: string, value: number | null
  * to the subscribers. A wallet subscriber gets a personal overlay: the same evaluation with the
  * wallet's holdings and its own feed state, so take-profit commands and held-token safety
  * ranking apply to it alone.
+ *
+ * In demo mode the devnet demo asset joins every evaluation with fixed price, reserve and
+ * reference and a live devnet safety report, and its commands rank first (`featuredAssetIds`).
  */
 export function createCommandHub(options: CommandHubOptions): CommandHub {
-  const { coingecko, referencePrice, priceHub, safetyHub, inspectSafety, now } = options;
+  const { coingecko, referencePrice, priceHub, safetyHub, inspectSafety, now, demo } = options;
   const cfg: CommandHubSettings = { ...COMMAND_HUB_DEFAULTS, ...options.settings };
   const log = options.log ?? ((message: string) => console.warn(`[bff] command hub: ${message}`));
 
@@ -200,6 +211,10 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
   const polledAt = new Map<string, number>();
   let priceSubscription: PriceSubscription | null = null;
   let priceMintsKey = '';
+  /** Live devnet safety of the demo mint; `null` until read, which keeps it out of the feed. */
+  let demoSafety: TokenSafetyReport | null = null;
+  let demoLive: LiveSafety | null = null;
+  const featuredAssetIds: readonly string[] = demo ? [DEMO_ASSET_ID] : [];
 
   const isCurrent = (g: number): boolean => running && g === generation;
   const priceOf = (mint: string): number | null =>
@@ -242,6 +257,7 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
       holdings,
       now: nowMs,
       previous: feed.state,
+      featuredAssetIds,
     });
     feed.state = result.state;
     feed.commands = result.commands;
@@ -275,6 +291,7 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
     const nowMs = now();
     const session = classifyMarketSession(new Date(nowMs));
     const assets = watchlist.map(buildAsset);
+    if (demo) assets.unshift(demoAssetSnapshot(demo.settings, demoSafety, nowMs));
     evaluateFeed(shared, assets, session, nowMs, []);
     for (const overlay of overlays.values()) {
       evaluateFeed(overlay, assets, session, nowMs, holdingsOf(overlay));
@@ -377,6 +394,34 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
     }
   }
 
+  /** Subscribes the demo mint on devnet; a failure is retried at the next refresh. */
+  async function syncDemoSafety(g: number): Promise<void> {
+    if (!demo || demoLive !== null) return;
+    const entry: LiveSafety = { subscription: null };
+    demoLive = entry;
+    const { mint } = demo.settings;
+    const wanted = (): boolean => isCurrent(g) && demoLive === entry;
+    const apply = (report: TokenSafetyReport): void => {
+      if (JSON.stringify(demoSafety) === JSON.stringify(report)) return;
+      demoSafety = report;
+      scheduleEvaluate();
+    };
+    try {
+      const subscription = await demo.safetyHub.subscribe(mint, (report) => {
+        if (wanted()) apply(report);
+      });
+      if (!wanted()) {
+        subscription.unsubscribe();
+        return;
+      }
+      entry.subscription = subscription;
+      apply(subscription.snapshot);
+    } catch (error) {
+      if (demoLive === entry) demoLive = null;
+      log(`devnet demo safety subscription failed for ${mint}: ${describeError(error)}`);
+    }
+  }
+
   async function pollSafety(g: number, mint: string): Promise<void> {
     polledAt.set(mint, now());
     try {
@@ -418,6 +463,8 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
   async function refresh(g: number): Promise<void> {
     if (refreshingGeneration === g) return;
     refreshingGeneration = g;
+    // Devnet, independent of the mainnet inputs: read in parallel with them.
+    const demoTask = syncDemoSafety(g);
     try {
       let next = watchlist;
       try {
@@ -429,7 +476,7 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
       setWatchlist(g, next);
       await Promise.all([refreshMarket(g), refreshReferences(g)]);
       if (!isCurrent(g)) return;
-      await syncSafety(g);
+      await Promise.all([syncSafety(g), demoTask]);
     } finally {
       if (refreshingGeneration === g) refreshingGeneration = -1;
     }
@@ -472,6 +519,9 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
     priceMintsKey = '';
     for (const entry of liveSafety.values()) entry.subscription?.unsubscribe();
     liveSafety.clear();
+    demoLive?.subscription?.unsubscribe();
+    demoLive = null;
+    demoSafety = null;
     for (const map of [livePrices, restPrices, reserves, safety, polledAt]) map.clear();
     references.clear();
     watchlist = [];

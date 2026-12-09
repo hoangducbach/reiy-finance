@@ -300,6 +300,21 @@ and stopped when the last one leaves):
   against `average_buy_price_usd`. At most 200 wallets have a personal feed at once; further
   wallets get the shared feed.
 
+Devnet demo asset (hackathon only, off unless `DEMO_ASSET_MINT` is set): every evaluation also
+gets the asset `reiy-demo`, "Reiy Demo Stock (devnet)", with one token `DEMOx` (issuer
+`reiy-demo`) whose mint is a Token-2022 mint the team controls on devnet. Its price
+(`DEMO_ASSET_PRICE_USD`, default 99), reserve ($1,000,000) and reference close
+(`DEMO_ASSET_REFERENCE_USD`, default 100, dated with the latest published NYSE close) are fixed,
+so it shows a `buy_below_reference` command; its safety report is live from a second safety hub
+on a devnet connection (`SOLANA_DEVNET_RPC_URL`, `SOLANA_DEVNET_WS_URL`, `accountSubscribe`).
+Pausing the mint turns the command into `safety_alert` ("DEMOx is paused by its issuer — trading
+is blocked") one debounce after the account change; resuming brings the buy back (the alert
+leaves after its minimum display time). Its commands rank before every other command and always
+take a slot (core `featuredAssetIds`), so the feed still holds at most 5. The demo mint is never
+priced through CoinGecko, never read on mainnet, and appears in no other route. `prepare` refuses
+any `reiy-demo` command with `400 BAD_REQUEST` ("This is a devnet demo token; it cannot be
+bought.") before any upstream call.
+
 `POST /api/commands/prepare`
 
 ```json
@@ -308,9 +323,9 @@ and stopped when the last one leaves):
 
 - Strict body. `amount` is USDC with the `POST /api/swap/quote` amount rules and is required for
   buy commands. Sell commands ignore it: they always sell half of the position.
-- `400 BAD_REQUEST`: invalid body or command id, a `view` command (`off_hours_gap`,
-  `safety_alert`: nothing to prepare), a buy without `amount`, a sell of a position too small to
-  halve, a zero balance.
+- `400 BAD_REQUEST`: invalid body or command id, a command of the devnet demo asset
+  (`reiy-demo`), a `view` command (`off_hours_gap`, `safety_alert`: nothing to prepare), a buy
+  without `amount`, a sell of a position too small to halve, a zero balance.
 - The command is re-checked against fresh data: the hub's snapshot of the asset when the hub runs
   and watches it, else a fresh REST snapshot; every token of the asset goes through the
   Token2022SafetyGuard again (fresh RPC read). Exit thresholds apply (`isCommandStillValid`).

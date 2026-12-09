@@ -36,6 +36,7 @@ import {
 import type { SwapQuoteData } from '@/server/handlers/swap/quote';
 import { noStoreDataResponse, parseJsonBody, solanaAddress } from '@/server/handlers/swap/shared';
 import { ApiError } from '@/server/http';
+import { DEMO_NOT_BUYABLE_MESSAGE, isDemoAssetId } from './demo';
 import { loadWalletPositions, toHoldings } from './holdings';
 import type { CommandAssetView, CommandHub } from './hub';
 import { loadReference, parseUsd, toAssetSnapshot } from './snapshot';
@@ -370,6 +371,8 @@ async function prepareSell(
  * `POST /api/commands/prepare` (spec §8.4): re-checks a picked command against fresh data and
  * builds its order. See API.md, "Commands (Command Feed)".
  *
+ * - Commands of the devnet demo asset (`reiy-demo`) can never be bought: `400`, before any
+ *   upstream call.
  * - `view` commands (`off_hours_gap`, `safety_alert`) have no order: `400`.
  * - A command that no longer holds: `409 COMMAND_STALE` with `{ reason, current }`.
  * - Buy: quotes the command's token and the best other display-eligible token of the asset for
@@ -383,6 +386,9 @@ export async function handleCommandPrepare(
 ): Promise<Response> {
   const body = await parseJsonBody(request, commandPrepareBodySchema);
   const parsed = body.commandId;
+  if (isDemoAssetId(parsed.assetId)) {
+    throw new ApiError(400, 'BAD_REQUEST', DEMO_NOT_BUYABLE_MESSAGE);
+  }
   const kind = ACTION_KIND[parsed.type];
   if (kind === 'view') {
     throw new ApiError(400, 'BAD_REQUEST', 'This command only explains; it has no order');

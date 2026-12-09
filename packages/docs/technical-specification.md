@@ -494,6 +494,11 @@ Ranking: `safety_alert` for tokens the wallet holds first; then by `|premiumPct|
 log10(reserveUsd)`. The feed shows at most 5 commands. A command stays at least 10 s once shown.
 Command ids are deterministic (`{type}:{assetId}:{mint}`), so updates replace rather than add.
 
+Demo mode (hackathon only): when `DEMO_ASSET_MINT` is set, the feed also carries "Reiy Demo Stock
+(devnet)", a devnet Token-2022 mint the team controls. It is labelled as a devnet demo, always
+ranked first (`featuredAssetIds`), its safety comes from devnet, and `prepare` refuses it. It exists
+only to show the live pause → safety alert moment on stage.
+
 ### 8.4. Picking a command (`prepare`)
 
 `POST /api/commands/prepare` re-evaluates the command against fresh data:

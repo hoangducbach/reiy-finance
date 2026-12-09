@@ -1,6 +1,7 @@
 import { MIN_DISPLAY_MS } from '@reiy/core';
 import type { Command, CommandRemoval, ReferencePriceQuote, TokenSafetyReport } from '@reiy/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEMO_ASSET_ID } from './demo';
 import { createCommandHub } from './hub';
 import type { CommandHubSettings, CommandListener } from './hub';
 import {
@@ -23,6 +24,9 @@ import type { FakeMarket } from './test-support';
 
 const BUY_ID = `buy_below_reference:${ASSET_ID}:${NVDAX}`;
 const BUY_TITLE = 'Buy NVIDIA 1.0% below the NYSE close of 2026-12-08, through NVDAx';
+const DEMO_MINT = address(41);
+const DEMO_BUY_ID = `buy_below_reference:${DEMO_ASSET_ID}:${DEMO_MINT}`;
+const DEMO_ALERT_ID = `safety_alert:${DEMO_ASSET_ID}:${DEMO_MINT}`;
 
 function recorder() {
   const upserts: Command[] = [];
@@ -40,6 +44,8 @@ function setup(
     reports?: Record<string, TokenSafetyReport>;
     quote?: (symbol: string) => Promise<ReferencePriceQuote>;
     settings?: Partial<CommandHubSettings>;
+    /** Turns demo mode on with this devnet report for the demo mint (`null`: no account). */
+    demoReport?: TokenSafetyReport | null;
   } = {},
 ) {
   const market: FakeMarket = {
@@ -58,6 +64,9 @@ function setup(
   const inspectSafety = vi.fn(async (mint: string) => safeReport(mint));
   const getQuote = vi.fn(options.quote ?? (async (symbol: string) => eodQuote(symbol, 100)));
   const log = vi.fn();
+  const devnetSafetyHub = fakeSafetyHub(
+    options.demoReport ? { [DEMO_MINT]: options.demoReport } : {},
+  );
   const hub = createCommandHub({
     coingecko,
     referencePrice: { getQuote },
@@ -67,8 +76,24 @@ function setup(
     now: () => Date.now(),
     settings: options.settings,
     log,
+    ...(options.demoReport !== undefined && {
+      demo: {
+        settings: { mint: DEMO_MINT, priceUsd: 99, referenceUsd: 100 },
+        safetyHub: devnetSafetyHub.hub,
+      },
+    }),
   });
-  return { hub, market, coingecko, priceHub, safetyHub, inspectSafety, getQuote, log };
+  return {
+    hub,
+    market,
+    coingecko,
+    priceHub,
+    safetyHub,
+    devnetSafetyHub,
+    inspectSafety,
+    getQuote,
+    log,
+  };
 }
 
 beforeEach(() => {
@@ -334,5 +359,115 @@ describe('command hub: wallet overlays', () => {
     expect(hub.stats.overlays).toBe(1);
     for (const sub of [first, second, again]) sub.unsubscribe();
     expect(hub.stats.running).toBe(false);
+  });
+});
+
+describe('command hub: devnet demo', () => {
+  it('adds the demo asset first, with fixed numbers and the latest published NYSE close date', async () => {
+    const { hub, coingecko, priceHub, safetyHub, devnetSafetyHub } = setup({
+      demoReport: safeReport(DEMO_MINT),
+    });
+    const sub = await hub.subscribe(recorder().listener);
+
+    expect(sub.snapshot.map((c) => c.id)).toEqual([DEMO_BUY_ID, BUY_ID]);
+    expect(sub.snapshot[0]).toMatchObject({
+      assetName: 'Reiy Demo Stock (devnet)',
+      token: { mint: DEMO_MINT, symbol: 'DEMOx', issuerId: 'reiy-demo' },
+      // Tuesday 11:00 New York: the latest published close is Monday's.
+      title: 'Buy Reiy Demo Stock (devnet) 1.0% below the NYSE close of 2026-12-07, through DEMOx',
+      metrics: { priceUsd: 99, referenceCloseUsd: 100, referenceDate: '2026-12-07' },
+    });
+    // Devnet only: never priced through CoinGecko, never read by the mainnet safety hub.
+    expect(devnetSafetyHub.subscribe.mock.calls.map(([mint]) => mint)).toEqual([DEMO_MINT]);
+    expect(safetyHub.subscribe.mock.calls.map(([mint]) => mint)).not.toContain(DEMO_MINT);
+    expect(coingecko.onchainTokenPrices).toHaveBeenCalledWith([NVDAX, NVDAON]);
+    expect(priceHub.subscribe.mock.calls[0]?.[0]).not.toContain(DEMO_MINT);
+    expect(hub.stats.watchlist).toBe(1);
+    sub.unsubscribe();
+  });
+
+  it('keeps the demo command first when the feed is full of better-scored commands', async () => {
+    const tokens = [1, 2, 3, 4, 5].map((n) => ({
+      mint: address(50 + n),
+      symbol: `S${n}x`,
+      issuer: 'xstocks-ecosystem',
+    }));
+    const details = tokens.map((token, i) => ({
+      ...nvidiaDetail([token]),
+      id: `stock-${i + 1}`,
+      symbol: `s${i + 1}`,
+    }));
+    const { hub } = setup({
+      demoReport: safeReport(DEMO_MINT),
+      reports: Object.fromEntries(tokens.map((t) => [t.mint, safeReport(t.mint)])),
+      market: {
+        details,
+        // 5% below the close with deep reserves: every one outscores the demo's 1%.
+        prices: Object.fromEntries(tokens.map((t) => [t.mint, '95'])),
+        reserves: Object.fromEntries(tokens.map((t) => [t.mint, '5000000'])),
+      },
+    });
+    const sub = await hub.subscribe(recorder().listener);
+    expect(sub.snapshot).toHaveLength(5);
+    expect(sub.snapshot[0]?.id).toBe(DEMO_BUY_ID);
+    sub.unsubscribe();
+  });
+
+  it('flips to a safety alert one debounce after the devnet pause, and back on resume', async () => {
+    const { hub, devnetSafetyHub } = setup({ demoReport: safeReport(DEMO_MINT) });
+    const events = recorder();
+    const sub = await hub.subscribe(events.listener);
+
+    devnetSafetyHub.push(pausedReport(DEMO_MINT));
+    await vi.advanceTimersByTimeAsync(250);
+    expect(events.removals).toEqual([{ id: DEMO_BUY_ID, reason: 'TOKEN_BLOCKED' }]);
+    expect(events.upserts.map((c) => [c.id, c.title])).toEqual([
+      [DEMO_ALERT_ID, 'DEMOx is paused by its issuer — trading is blocked'],
+    ]);
+    const paused = await hub.subscribe(recorder().listener);
+    expect(paused.snapshot.map((c) => c.id)).toEqual([DEMO_ALERT_ID, BUY_ID]);
+    paused.unsubscribe();
+
+    // Resume: the buy is back at once; the alert leaves after its minimum display time.
+    devnetSafetyHub.push(safeReport(DEMO_MINT));
+    await vi.advanceTimersByTimeAsync(250);
+    expect(events.upserts.at(-1)?.id).toBe(DEMO_BUY_ID);
+    await vi.advanceTimersByTimeAsync(MIN_DISPLAY_MS);
+    expect(events.removals.at(-1)).toEqual({ id: DEMO_ALERT_ID, reason: 'TRIGGER_GONE' });
+    const resumed = await hub.subscribe(recorder().listener);
+    expect(resumed.snapshot.map((c) => c.id)).toEqual([DEMO_BUY_ID, BUY_ID]);
+    resumed.unsubscribe();
+    sub.unsubscribe();
+  });
+
+  it('starts paused when the mint is paused at subscribe time', async () => {
+    const { hub } = setup({ demoReport: pausedReport(DEMO_MINT) });
+    const sub = await hub.subscribe(recorder().listener);
+    expect(sub.snapshot.map((c) => c.id)).toEqual([DEMO_ALERT_ID, BUY_ID]);
+    sub.unsubscribe();
+  });
+
+  it('leaves the demo out while devnet fails and retries at the next refresh', async () => {
+    const { hub, devnetSafetyHub, log } = setup({ demoReport: null });
+    const events = recorder();
+    const sub = await hub.subscribe(events.listener);
+    expect(sub.snapshot.map((c) => c.id)).toEqual([BUY_ID]);
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining(`devnet demo safety subscription failed for ${DEMO_MINT}`),
+    );
+
+    devnetSafetyHub.push(safeReport(DEMO_MINT));
+    await vi.advanceTimersByTimeAsync(60_000 + 250);
+    expect(devnetSafetyHub.subscribe).toHaveBeenCalledTimes(2);
+    expect(events.upserts.map((c) => c.id)).toContain(DEMO_BUY_ID);
+    sub.unsubscribe();
+  });
+
+  it('releases the devnet subscription when the last subscriber leaves', async () => {
+    const { hub, devnetSafetyHub } = setup({ demoReport: safeReport(DEMO_MINT) });
+    const sub = await hub.subscribe(recorder().listener);
+    sub.unsubscribe();
+    expect(devnetSafetyHub.unsubscribe).toHaveBeenCalledWith(DEMO_MINT);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

@@ -450,6 +450,31 @@ describe('POST /api/commands/prepare: validation', () => {
     expect(fakes.getOrder).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['its buy command', 'buy_below_reference'],
+    ['its safety alert', 'safety_alert'],
+  ])(
+    'refuses %s of the devnet demo asset with 400 before any upstream call',
+    async (_label, type) => {
+      const demoMint = address(41);
+      const getHub = vi.fn(() => ({ peekAsset: vi.fn() }));
+      const { status, json, fakes } = await prepare(
+        { commandId: `${type}:reiy-demo:${demoMint}`, amount: '20', taker: TAKER },
+        makeDeps(),
+        getHub,
+      );
+      expect(status).toBe(400);
+      expect(json.error).toMatchObject({
+        code: 'BAD_REQUEST',
+        message: 'This is a devnet demo token; it cannot be bought.',
+      });
+      expect(getHub).not.toHaveBeenCalled();
+      expect(fakes.coingecko.rwaDetail).not.toHaveBeenCalled();
+      expect(inspectMock).not.toHaveBeenCalled();
+      expect(fakes.getOrder).not.toHaveBeenCalled();
+    },
+  );
+
   it('maps an unknown asset to 404', async () => {
     const { status } = await prepare({
       commandId: `buy_below_reference:no-such-asset:${NVDAX}`,
