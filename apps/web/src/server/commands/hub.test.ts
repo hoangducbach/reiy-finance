@@ -1,6 +1,10 @@
 import { MIN_DISPLAY_MS } from '@reiy/core';
 import type { Command, CommandRemoval, ReferencePriceQuote, TokenSafetyReport } from '@reiy/core';
+import { inspectRwaMintSafetyMany } from '@reiy/solana';
+import { PublicKey } from '@solana/web3.js';
+import type { AccountInfo } from '@solana/web3.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createSafetyHub } from '@/server/streams/safety';
 import { DEMO_ASSET_ID } from './demo';
 import { createCommandHub } from './hub';
 import type { CommandHubSettings, CommandListener } from './hub';
@@ -61,7 +65,10 @@ function setup(
   const safetyHub = fakeSafetyHub(
     options.reports ?? { [NVDAX]: safeReport(NVDAX), [NVDAON]: safeReport(NVDAON) },
   );
-  const inspectSafety = vi.fn(async (mint: string) => safeReport(mint));
+  const inspectSafetyMany = vi.fn(
+    async (mints: readonly string[]) =>
+      new Map(mints.map((mint) => [mint, { ok: true as const, report: safeReport(mint) }])),
+  );
   const getQuote = vi.fn(options.quote ?? (async (symbol: string) => eodQuote(symbol, 100)));
   const log = vi.fn();
   const devnetSafetyHub = fakeSafetyHub(
@@ -72,7 +79,7 @@ function setup(
     referencePrice: { getQuote },
     priceHub: priceHub.hub,
     safetyHub: safetyHub.hub,
-    inspectSafety,
+    inspectSafetyMany,
     now: () => Date.now(),
     settings: options.settings,
     log,
@@ -90,7 +97,7 @@ function setup(
     priceHub,
     safetyHub,
     devnetSafetyHub,
-    inspectSafety,
+    inspectSafetyMany,
     getQuote,
     log,
   };
@@ -263,7 +270,7 @@ describe('command hub: lifecycle', () => {
 
   it('caps live safety subscriptions at the deepest display-eligible tokens and polls the rest', async () => {
     const shallow = address(31);
-    const { hub, safetyHub, inspectSafety } = setup({
+    const { hub, safetyHub, inspectSafetyMany } = setup({
       market: {
         details: [
           nvidiaDetail([...NVIDIA_TOKENS, { mint: shallow, symbol: 'NVDAs', issuer: 'other' }]),
@@ -276,14 +283,17 @@ describe('command hub: lifecycle', () => {
     const sub = await hub.subscribe(recorder().listener);
 
     expect(safetyHub.subscribe.mock.calls.map(([mint]) => mint)).toEqual([NVDAON]);
-    expect(inspectSafety.mock.calls.map(([mint]) => mint).sort()).toEqual([NVDAX, shallow].sort());
+    // Every due token shares one batched read.
+    expect(inspectSafetyMany.mock.calls.map(([mints]) => [...mints].sort())).toEqual([
+      [NVDAX, shallow].sort(),
+    ]);
     expect(hub.stats.liveSafety).toBe(1);
 
     // Polls are not repeated on the 1-minute refresh, only after 5 minutes.
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(inspectSafety).toHaveBeenCalledTimes(2);
+    expect(inspectSafetyMany).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(4 * 60_000);
-    expect(inspectSafety).toHaveBeenCalledTimes(4);
+    expect(inspectSafetyMany).toHaveBeenCalledTimes(2);
     sub.unsubscribe();
   });
 
@@ -469,5 +479,91 @@ describe('command hub: devnet demo', () => {
     sub.unsubscribe();
     expect(devnetSafetyHub.unsubscribe).toHaveBeenCalledWith(DEMO_MINT);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('command hub: Solana RPC rate limit', () => {
+  /** Requests the fake RPC serves at once before it answers 429, like a per-second plan. */
+  const RPC_LIMIT = 4;
+  const MINT_COUNT = 30;
+  const LIVE_COUNT = 20;
+
+  const TOKEN_PROGRAM_ID = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+
+  /** A legacy SPL Token mint: 82 bytes, decimals at 44, initialized at 45. */
+  function legacyMint(): AccountInfo<Buffer> {
+    const data = Buffer.alloc(82);
+    data.writeUInt8(6, 44);
+    data.writeUInt8(1, 45);
+    return { owner: TOKEN_PROGRAM_ID, data, executable: false, lamports: 1 };
+  }
+
+  /** Every HTTP call takes 10 ms; above RPC_LIMIT calls in flight it rejects with 429. */
+  function rateLimitedRpc() {
+    let inFlight = 0;
+    const stats = { maxInFlight: 0, requests: 0, rejected: 0 };
+    async function call<T>(result: () => T): Promise<T> {
+      inFlight += 1;
+      stats.requests += 1;
+      stats.maxInFlight = Math.max(stats.maxInFlight, inFlight);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        if (inFlight > RPC_LIMIT) {
+          stats.rejected += 1;
+          throw new Error('429 Too Many Requests');
+        }
+        return result();
+      } finally {
+        inFlight -= 1;
+      }
+    }
+    let nextId = 1;
+    const connection = {
+      getAccountInfo: vi.fn(async () => call(legacyMint)),
+      getMultipleAccountsInfo: vi.fn(async (keys: PublicKey[]) => call(() => keys.map(legacyMint))),
+      onAccountChange: vi.fn(() => nextId++),
+      removeAccountChangeListener: vi.fn(async () => {}),
+    };
+    return { connection, stats };
+  }
+
+  it('reads the safety of a 30-mint watchlist without bursting past the RPC limit', async () => {
+    const mints = Array.from({ length: MINT_COUNT }, (_, i) => address(100 + i));
+    const rpc = rateLimitedRpc();
+    const safetyHub = createSafetyHub({ connection: rpc.connection, now: () => Date.now() });
+    const hub = createCommandHub({
+      coingecko: fakeCoinGecko({
+        details: [
+          nvidiaDetail(mints.map((mint, i) => ({ mint, symbol: `T${i}`, issuer: 'issuer' }))),
+        ],
+        prices: Object.fromEntries(mints.map((mint) => [mint, '99'])),
+        // The deepest LIVE_COUNT tokens get live subscriptions; the rest are polled.
+        reserves: Object.fromEntries(
+          mints.map((mint, i) => [mint, i < LIVE_COUNT ? '1000000' : '100']),
+        ),
+        wallets: {},
+      }),
+      referencePrice: { getQuote: async (symbol) => eodQuote(symbol, 100) },
+      priceHub: fakePriceHub().hub,
+      safetyHub,
+      inspectSafetyMany: (batch) => inspectRwaMintSafetyMany(rpc.connection, batch),
+      now: () => Date.now(),
+      log: () => {},
+    });
+
+    const pending = hub.subscribe(recorder().listener);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const sub = await pending;
+
+    expect(rpc.stats.rejected).toBe(0);
+    expect(rpc.stats.maxInFlight).toBeLessThanOrEqual(RPC_LIMIT);
+    const tokens = hub.peekAsset(ASSET_ID)?.asset.tokens ?? [];
+    expect(tokens).toHaveLength(MINT_COUNT);
+    expect(tokens.filter((token) => token.safety?.canTrade === true)).toHaveLength(MINT_COUNT);
+    // One getMultipleAccountsInfo for the polled mints, one read per live subscription.
+    expect(rpc.connection.getMultipleAccountsInfo).toHaveBeenCalledTimes(1);
+    expect(rpc.stats.requests).toBe(LIVE_COUNT + 1);
+    sub.unsubscribe();
+    safetyHub.close();
   });
 });

@@ -90,8 +90,8 @@ Demo step 4 uses a Token-2022 mint the team controls on **devnet**, shown as "Re
    than a few seconds, say so and keep talking, the alert still arrives (the script waits for
    confirmation and the BFF keeps its subscription). If devnet is down, show the pause on the
    explorer link and the safety panel of a real mainnet token instead. A private devnet RPC
-   (`SOLANA_DEVNET_RPC_URL`, for example Helius devnet) is faster and steadier than the public
-   one. Behind an HTTPS proxy, run the script with `NODE_USE_ENV_PROXY=1`.
+   (`SOLANA_DEVNET_RPC_URL`, for example a QuickNode devnet endpoint) is faster and steadier than
+   the public one. Behind an HTTPS proxy, run the script with `NODE_USE_ENV_PROXY=1`.
 
 ## Cut list (roadmap slide only)
 
@@ -100,14 +100,14 @@ Demo step 4 uses a Token-2022 mint the team controls on **devnet**, shown as "Re
 
 ## Needed from the team
 
-| Item                                                                                                                                             | By     |
-| ------------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
-| Vercel project linked to the repo (root directory `apps/web`) with the Upstash Redis integration                                                 | 13 Dec |
-| Environment keys on the `reiy-finance` environment: `COINGECKO_PRO_API_KEY`, `JUPITER_API_KEY`, `MARKETSTACK_API_KEY`, `SOLANA_RPC_URL` (Helius) | 10 Dec |
-| Privy app (`NEXT_PUBLIC_PRIVY_APP_ID`), with email login and Solana embedded wallets enabled                                                     | 11 Dec |
-| A funded mainnet test wallet (≈ $30 USDC) for the demo buy                                                                                       | 12 Dec |
-| Devnet SOL for the demo mint authority                                                                                                           | 13 Dec |
-| Video recording and the Superteam Earn submission                                                                                                | 15 Dec |
+| Item                                                                                                                                                | By     |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| Vercel project linked to the repo (root directory `apps/web`) with the Upstash Redis integration                                                    | 13 Dec |
+| Environment keys on the `reiy-finance` environment: `COINGECKO_PRO_API_KEY`, `JUPITER_API_KEY`, `MARKETSTACK_API_KEY`, `SOLANA_RPC_URL` (QuickNode) | 10 Dec |
+| Privy app (`NEXT_PUBLIC_PRIVY_APP_ID`), with email login and Solana embedded wallets enabled                                                        | 11 Dec |
+| A funded mainnet test wallet (≈ $30 USDC) for the demo buy                                                                                          | 12 Dec |
+| Devnet SOL for the demo mint authority                                                                                                              | 13 Dec |
+| Video recording and the Superteam Earn submission                                                                                                   | 15 Dec |
 
 ## Risks
 

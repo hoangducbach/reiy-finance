@@ -1,4 +1,4 @@
-import { inspectRwaMintSafety } from '@reiy/solana';
+import { inspectRwaMintSafetyMany } from '@reiy/solana';
 import { getServerDeps } from '@/server/deps';
 import { getDevnetSafetyHub, getPriceHub, getSafetyHub } from '@/server/streams/hubs';
 import { createCommandHub } from './hub';
@@ -25,7 +25,7 @@ export function getCommandHub(): CommandHub {
     referencePrice: deps.referencePrice,
     priceHub: getPriceHub(),
     safetyHub: getSafetyHub(),
-    inspectSafety: (mint) => inspectRwaMintSafety(deps.solana, mint, deps.now),
+    inspectSafetyMany: (mints) => inspectRwaMintSafetyMany(deps.solana, mints, deps.now),
     now: deps.now,
     ...(demo !== undefined &&
       devnetSafetyHub !== null && {

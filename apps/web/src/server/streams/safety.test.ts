@@ -204,6 +204,52 @@ describe('createSafetyHub', () => {
     hub.close();
   });
 
+  it('opens at most maxConcurrentOpens mints at once and serves every subscriber', async () => {
+    const fake = fakeConnection(null);
+    let inFlight = 0;
+    let maxInFlight = 0;
+    fake.connection.getAccountInfo.mockImplementation(async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      inFlight -= 1;
+      return account({});
+    });
+    const hub = createSafetyHub({
+      connection: fake.connection,
+      now: () => clock,
+      maxConcurrentOpens: 2,
+      log: () => undefined,
+    });
+    const mints = [2, 3, 4, 5, 6].map((byte) =>
+      new PublicKey(new Uint8Array(32).fill(byte)).toBase58(),
+    );
+
+    const pending = Promise.all(mints.map((mint) => hub.subscribe(mint, () => undefined)));
+    expect(fake.connection.onAccountChange).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(100);
+    const subs = await pending;
+
+    expect(maxInFlight).toBe(2);
+    expect(subs.map((sub) => sub.snapshot.mint)).toEqual(mints);
+    expect(fake.connection.onAccountChange).toHaveBeenCalledTimes(5);
+    hub.close();
+  });
+
+  it('rejects a subscriber still waiting for its turn when the hub closes', async () => {
+    const { connection } = fakeConnection(account({}));
+    const hub = createSafetyHub({ connection, now: () => clock, maxConcurrentOpens: 1 });
+    const first = hub.subscribe(MINT, () => undefined);
+    const other = new PublicKey(new Uint8Array(32).fill(2)).toBase58();
+    const waiting = hub.subscribe(other, () => undefined);
+
+    hub.close();
+
+    await expect(waiting).rejects.toThrow('closed');
+    await first.catch(() => undefined);
+    expect(connection.onAccountChange).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects an invalid mint before any RPC call', async () => {
     const { hub, connection } = setup(account({}));
     await expect(hub.subscribe('not-a-mint', () => undefined)).rejects.toThrow();

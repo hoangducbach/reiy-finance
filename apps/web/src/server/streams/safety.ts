@@ -9,6 +9,7 @@ import {
 } from '@reiy/solana';
 import type { DecodedMintState, MintAccountReader } from '@reiy/solana';
 import type { AccountInfo, PublicKey } from '@solana/web3.js';
+import { createLimiter } from '@/server/limit';
 
 /** The Connection methods the hub uses; a web3.js `Connection` satisfies it. */
 export interface SafetyConnection extends MintAccountReader {
@@ -42,8 +43,16 @@ export interface SafetyHubOptions {
   connection: SafetyConnection;
   /** Milliseconds since the epoch. */
   now: () => number;
+  /** Mints opened (subscribed and first read) at once; the rest wait. Defaults to 3. */
+  maxConcurrentOpens?: number;
   log?: (message: string) => void;
 }
+
+/**
+ * Each open sends an `accountSubscribe` and a `getAccountInfo`. Opening a whole watchlist at once
+ * bursts past the RPC plan's per-second limit (web3.js then retries 429s with backoff).
+ */
+export const SAFETY_HUB_OPEN_CONCURRENCY = 3;
 
 /** setTimeout fires at once for delays above 2^31 - 1 ms; longer waits are re-armed. */
 const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
@@ -86,6 +95,7 @@ export function createSafetyHub(options: SafetyHubOptions): SafetyHub {
   const { connection, now } = options;
   const log = options.log ?? ((message: string) => console.warn(`[bff] safety hub: ${message}`));
   const entries = new Map<string, Entry>();
+  const limitOpen = createLimiter(options.maxConcurrentOpens ?? SAFETY_HUB_OPEN_CONCURRENCY);
 
   function nowSec(): number {
     return Math.floor(now() / 1000);
@@ -171,10 +181,10 @@ export function createSafetyHub(options: SafetyHubOptions): SafetyHub {
     schedule(entry);
   }
 
-  function open(mint: string): Entry {
-    const pubkey = parseMintAddress(mint);
-    const entry: Entry = { mint, listeners: new Set(), timers: [], ready: Promise.resolve() };
-    entries.set(mint, entry);
+  async function start(entry: Entry, pubkey: PublicKey): Promise<void> {
+    if (entries.get(entry.mint) !== entry) {
+      throw new Error(`the safety hub closed before ${entry.mint} was read`);
+    }
     try {
       // Subscribe before the first read so no change slips between the two.
       entry.subscriptionId = connection.onAccountChange(
@@ -183,13 +193,22 @@ export function createSafetyHub(options: SafetyHubOptions): SafetyHub {
         { commitment: 'confirmed', encoding: 'base64' },
       );
     } catch (error) {
-      teardown(entry);
       const detail = error instanceof Error ? error.message : String(error);
-      throw new UpstreamError('solana-rpc', null, `accountSubscribe(${mint}) failed: ${detail}`, {
-        cause: error,
-      });
+      throw new UpstreamError(
+        'solana-rpc',
+        null,
+        `accountSubscribe(${entry.mint}) failed: ${detail}`,
+        { cause: error },
+      );
     }
-    entry.ready = load(entry).catch((error: unknown) => {
+    await load(entry);
+  }
+
+  function open(mint: string): Entry {
+    const pubkey = parseMintAddress(mint);
+    const entry: Entry = { mint, listeners: new Set(), timers: [], ready: Promise.resolve() };
+    entries.set(mint, entry);
+    entry.ready = limitOpen(() => start(entry, pubkey)).catch((error: unknown) => {
       teardown(entry);
       throw error;
     });

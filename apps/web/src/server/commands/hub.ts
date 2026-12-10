@@ -18,6 +18,8 @@ import type {
   TokenSafetyReport,
 } from '@reiy/core';
 import { classifyMarketSession } from '@reiy/reference-price';
+import type { MintSafetyResult } from '@reiy/solana';
+import { createLimiter } from '@/server/limit';
 import type { PriceHub, PriceSubscription, PriceTick } from '@/server/streams/prices';
 import type { SafetyHub, SafetySubscription } from '@/server/streams/safety';
 import { DEMO_ASSET_ID, demoAssetSnapshot } from './demo';
@@ -61,6 +63,12 @@ export const COMMAND_HUB_DEFAULTS: Readonly<CommandHubSettings> = Object.freeze(
   maxLiveSafety: 40,
   maxWalletOverlays: 200,
 });
+
+/**
+ * Live safety subscriptions opened at once. Each one reads its mint from the Solana RPC, so a
+ * refresh that opens all `maxLiveSafety` together would burst past the RPC rate limit.
+ */
+export const SAFETY_SUBSCRIBE_CONCURRENCY = 3;
 
 export interface CommandListener {
   onUpsert(command: Command): void;
@@ -111,8 +119,11 @@ export interface CommandHubOptions {
   referencePrice: ReferencePriceAdapter;
   priceHub: Pick<PriceHub, 'subscribe'>;
   safetyHub: Pick<SafetyHub, 'subscribe'>;
-  /** One-shot Token2022SafetyGuard read, for tokens without a live subscription. */
-  inspectSafety: (mint: string) => Promise<TokenSafetyReport>;
+  /**
+   * Batched one-shot Token2022SafetyGuard read (`inspectRwaMintSafetyMany`), for tokens without a
+   * live subscription: one call per refresh for every token that is due.
+   */
+  inspectSafetyMany: (mints: readonly string[]) => Promise<ReadonlyMap<string, MintSafetyResult>>;
   /** Milliseconds since the epoch. */
   now: () => number;
   /**
@@ -172,7 +183,8 @@ function setOrDelete(map: Map<string, number>, key: string, value: number | null
  *
  * Inputs: the watchlist and the CoinGecko REST prices, DEX reserves and reference closes
  * (refreshed every `refreshMs`), live prices from the price hub, and safety reports (live from
- * the safety hub for up to `maxLiveSafety` display-eligible tokens, polled for the rest). Any
+ * the safety hub for up to `maxLiveSafety` display-eligible tokens, polled in one batched read for
+ * the rest). Any
  * change schedules one debounced `evaluateCommandFeed`, whose upserts and removals are pushed
  * to the subscribers. A wallet subscriber gets a personal overlay: the same evaluation with the
  * wallet's holdings and its own feed state, so take-profit commands and held-token safety
@@ -182,11 +194,12 @@ function setOrDelete(map: Map<string, number>, key: string, value: number | null
  * reference and a live devnet safety report, and its commands rank first (`featuredAssetIds`).
  */
 export function createCommandHub(options: CommandHubOptions): CommandHub {
-  const { coingecko, referencePrice, priceHub, safetyHub, inspectSafety, now, demo } = options;
+  const { coingecko, referencePrice, priceHub, safetyHub, inspectSafetyMany, now, demo } = options;
   const cfg: CommandHubSettings = { ...COMMAND_HUB_DEFAULTS, ...options.settings };
   const log = options.log ?? ((message: string) => console.warn(`[bff] command hub: ${message}`));
 
   const shared = newFeed();
+  const limitSubscribe = createLimiter(SAFETY_SUBSCRIBE_CONCURRENCY);
   const overlays = new Map<string, Overlay>();
 
   let closed = false;
@@ -379,9 +392,15 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
     liveSafety.set(mint, entry);
     const wanted = (): boolean => isCurrent(g) && liveSafety.get(mint) === entry;
     try {
-      const subscription = await safetyHub.subscribe(mint, (report) => {
-        if (wanted()) setSafety(mint, report);
-      });
+      const subscription = await limitSubscribe(async () =>
+        // Skipped when the token left the live set (or the hub stopped) while it waited.
+        wanted()
+          ? safetyHub.subscribe(mint, (report) => {
+              if (wanted()) setSafety(mint, report);
+            })
+          : null,
+      );
+      if (subscription === null) return;
       if (!wanted()) {
         subscription.unsubscribe();
         return;
@@ -422,13 +441,21 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
     }
   }
 
-  async function pollSafety(g: number, mint: string): Promise<void> {
-    polledAt.set(mint, now());
+  async function pollSafety(g: number, mints: string[]): Promise<void> {
+    if (mints.length === 0) return;
+    const polledAtMs = now();
+    for (const mint of mints) polledAt.set(mint, polledAtMs);
+    let results: ReadonlyMap<string, MintSafetyResult>;
     try {
-      const report = await inspectSafety(mint);
-      if (isCurrent(g) && assetOfMint.has(mint)) setSafety(mint, report);
+      results = await inspectSafetyMany(mints);
     } catch (error) {
-      log(`safety check failed for ${mint}: ${describeError(error)}`);
+      log(`safety check failed for ${mints.length} tokens: ${describeError(error)}`);
+      return;
+    }
+    if (!isCurrent(g)) return;
+    for (const [mint, result] of results) {
+      if (!result.ok) log(`safety check failed for ${mint}: ${describeError(result.error)}`);
+      else if (assetOfMint.has(mint)) setSafety(mint, result.report);
     }
   }
 
@@ -449,14 +476,17 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
       liveSafety.delete(mint);
       polledAt.delete(mint);
     }
+    // Bounded RPC load: subscriptions open a few at a time, and every due poll shares one read.
     const tasks: Promise<void>[] = [];
+    const due: string[] = [];
     for (const mint of mints) {
       if (live.has(mint)) {
         if (!liveSafety.has(mint)) tasks.push(subscribeSafety(g, mint));
       } else if (nowMs - (polledAt.get(mint) ?? -Infinity) >= cfg.safetyPollMs) {
-        tasks.push(pollSafety(g, mint));
+        due.push(mint);
       }
     }
+    tasks.push(pollSafety(g, due));
     await Promise.all(tasks);
   }
 

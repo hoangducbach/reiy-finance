@@ -23,7 +23,7 @@ The system uses a Stateless Backend-for-Frontend (BFF) model combined with a Dua
 [Next.js 15 BFF Edge & Node Runtime + Upstash Redis Cache]
        │
        ├──► Geo-IP Middleware (blocks swap execution from the United States - US Geofencing)
-       ├──► Token2022SafetyGuard (@solana/kit + @solana/spl-token + Helius RPC)
+       ├──► Token2022SafetyGuard (@solana/kit + @solana/spl-token + Solana RPC, QuickNode)
        ├──► CoinGecko RWA & Onchain Adapter (PRO_API_KEY / DEMO_API_KEY)
        ├──► Jupiter Swap V2 Meta-Aggregator (Metis + JupiterZ RFQ + Dflow + OKX)
        └──► ReferencePriceAdapter (Finnhub Free MVP <-> Pyth Pro / Massive Commercial)
@@ -486,6 +486,10 @@ CoinGecko Long Tail Consumer Apps brief: a clear answer without jargon or ten-ta
   (`/onchain/simple/.../token_price` with `include_total_reserve_in_usd`, live updates from the
   CoinGecko WebSocket), its safety report, and the asset's NYSE previous close (Marketstack, one
   batched request for the watchlist).
+- Safety reports stay within the Solana RPC plan's per-second rate limit: tokens without a live
+  subscription are read together with `getMultipleAccountsInfo` (at most 100 mints per request,
+  one request per refresh in practice), and live `accountSubscribe` subscriptions open with
+  bounded concurrency (3 at a time, each with its first `getAccountInfo` read).
 
 ### 8.3. Command types (MVP)
 
@@ -532,7 +536,8 @@ cannot cover in time.
 
 ```bash
 # Solana RPC & Program Configuration
-SOLANA_RPC_URL="https://mainnet.helius-rpc.com/?api-key=YOUR_KEY"
+SOLANA_RPC_URL="https://YOUR-ENDPOINT.solana-mainnet.quiknode.pro/YOUR_TOKEN/"
+SOLANA_WS_URL="wss://YOUR-ENDPOINT.solana-mainnet.quiknode.pro/YOUR_TOKEN/" # optional
 NEXT_PUBLIC_SOLANA_CLUSTER="mainnet-beta"
 
 # CoinGecko API (server-side only)
