@@ -261,12 +261,19 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
   const privyAppId = read('NEXT_PUBLIC_PRIVY_APP_ID');
   const privyAppSecret = read('PRIVY_APP_SECRET');
 
-  // Upstash: enabled only when both variables are set.
-  const upstashUrlRaw = read('UPSTASH_REDIS_REST_URL');
-  const upstashToken = read('UPSTASH_REDIS_REST_TOKEN');
+  // Upstash: enabled only when a complete pair is set. UPSTASH_REDIS_REST_* comes first; the
+  // Vercel Marketplace Upstash integration writes KV_REST_API_* instead. Pairs are never mixed.
+  const upstashPair =
+    read('UPSTASH_REDIS_REST_URL') && read('UPSTASH_REDIS_REST_TOKEN')
+      ? ({ urlVar: 'UPSTASH_REDIS_REST_URL', tokenVar: 'UPSTASH_REDIS_REST_TOKEN' } as const)
+      : read('KV_REST_API_URL') && read('KV_REST_API_TOKEN')
+        ? ({ urlVar: 'KV_REST_API_URL', tokenVar: 'KV_REST_API_TOKEN' } as const)
+        : undefined;
+  const upstashUrlRaw = upstashPair && read(upstashPair.urlVar);
+  const upstashToken = upstashPair && read(upstashPair.tokenVar);
   const upstashUrl =
-    upstashUrlRaw && upstashToken
-      ? parse('UPSTASH_REDIS_REST_URL', httpUrl, upstashUrlRaw, 'must be an http(s) URL')
+    upstashPair && upstashUrlRaw && upstashToken
+      ? parse(upstashPair.urlVar, httpUrl, upstashUrlRaw, 'must be an http(s) URL')
       : undefined;
 
   // TradFi reference price feed

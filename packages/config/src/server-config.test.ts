@@ -411,6 +411,56 @@ describe('loadServerConfig', () => {
       );
       expect(error.issues.map((issue) => issue.variable)).toEqual(['UPSTASH_REDIS_REST_URL']);
     });
+
+    // The Vercel Marketplace Upstash integration names its variables KV_REST_API_URL/TOKEN.
+    it('falls back to the Vercel integration variables when the Upstash pair is unset', () => {
+      const config = loadServerConfig(
+        validEnv({
+          UPSTASH_REDIS_REST_URL: '',
+          UPSTASH_REDIS_REST_TOKEN: '',
+          KV_REST_API_URL: 'https://kv.example.upstash.io',
+          KV_REST_API_TOKEN: SECRETS.UPSTASH_REDIS_REST_TOKEN,
+        }),
+      );
+      expect(config.upstash).toEqual({
+        url: 'https://kv.example.upstash.io',
+        token: SECRETS.UPSTASH_REDIS_REST_TOKEN,
+      });
+    });
+
+    it('prefers the Upstash pair and never mixes it with the KV pair', () => {
+      const both = loadServerConfig(
+        validEnv({
+          UPSTASH_REDIS_REST_URL: 'https://redis.example.upstash.io',
+          UPSTASH_REDIS_REST_TOKEN: SECRETS.UPSTASH_REDIS_REST_TOKEN,
+          KV_REST_API_URL: 'https://kv.example.upstash.io',
+          KV_REST_API_TOKEN: 'other-token',
+        }),
+      );
+      expect(both.upstash?.url).toBe('https://redis.example.upstash.io');
+
+      const mixed = loadServerConfig(
+        validEnv({
+          UPSTASH_REDIS_REST_URL: 'https://redis.example.upstash.io',
+          UPSTASH_REDIS_REST_TOKEN: '',
+          KV_REST_API_URL: '',
+          KV_REST_API_TOKEN: 'other-token',
+        }),
+      );
+      expect(mixed.upstash).toBeUndefined();
+    });
+
+    it('rejects an invalid KV URL under its own name', () => {
+      const error = loadError(
+        validEnv({
+          UPSTASH_REDIS_REST_URL: '',
+          UPSTASH_REDIS_REST_TOKEN: '',
+          KV_REST_API_URL: 'kv.example.upstash.io',
+          KV_REST_API_TOKEN: SECRETS.UPSTASH_REDIS_REST_TOKEN,
+        }),
+      );
+      expect(error.issues.map((issue) => issue.variable)).toEqual(['KV_REST_API_URL']);
+    });
   });
 
   describe('tradfi', () => {

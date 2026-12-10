@@ -608,6 +608,7 @@ PRIVY_APP_SECRET="YOUR_PRIVY_APP_SECRET"
 # Upstash Redis Cache
 UPSTASH_REDIS_REST_URL="https://YOUR_INSTANCE.upstash.io"
 UPSTASH_REDIS_REST_TOKEN="YOUR_UPSTASH_TOKEN"
+# Or KV_REST_API_URL / KV_REST_API_TOKEN, as set by the Vercel Marketplace Upstash integration.
 
 # TradFi Reference Price Adapter
 USE_COMMERCIAL_TRADFI_FEED="false"

@@ -232,7 +232,7 @@ npm run dev -w @reiy/web              # http://localhost:3000
 | `MARKETSTACK_API_KEY` (or `FINNHUB_API_KEY`)         | Yes      | NYSE close; Marketstack free plan is end-of-day only, 100 requests/month              |
 | `JUPITER_API_KEY`                                    | No       | Keyless works at a lower rate limit                                                   |
 | `NEXT_PUBLIC_PRIVY_APP_ID`                           | No       | Without it the trade flow is a preview ("Wallet not configured")                      |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | No       | Without them the BFF uses an in-memory cache                                          |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | No       | Without them the BFF uses an in-memory cache; Vercel's `KV_REST_API_*` also work      |
 | `DEMO_ASSET_MINT`                                    | No       | Devnet pause demo only; leave empty in production                                     |
 
 Checks (the same as CI):
