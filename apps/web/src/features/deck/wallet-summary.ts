@@ -21,11 +21,22 @@ export interface WalletSummary {
   cashUsd: number | null;
 }
 
-/** Display only: CoinGecko sends USD values as decimal strings. */
-export function usd(value: string | null | undefined): number | null {
-  if (value === null || value === undefined || value.trim() === '') return null;
+/**
+ * Display only. CoinGecko documents USD values as decimal strings, but a number must not crash the
+ * deck, so both are accepted; anything else is unknown.
+ */
+export function usd(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value !== 'string' || value.trim() === '') return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
+}
+
+/** The balance as a display string, whether the upstream sent a string or a number. */
+function balanceText(value: unknown): string | null {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return null;
 }
 
 export function summarizeWallet(
@@ -38,16 +49,13 @@ export function summarizeWallet(
   const items = balances?.attributes?.balances ?? [];
   const cash = items.find((item) => item.address === SOLANA_USDC_MINT);
   const holdings = items
-    .filter(
-      (item) =>
-        item.address !== SOLANA_USDC_MINT && item.balance !== null && item.balance !== undefined,
-    )
-    .filter((item) => Number(item.balance) > 0)
+    .filter((item) => item.address !== SOLANA_USDC_MINT)
+    .filter((item) => Number(balanceText(item.balance)) > 0)
     .map<Holding>((item) => ({
       mint: item.address,
       symbol: item.symbol ?? '',
       name: item.name ?? item.symbol ?? '',
-      balance: item.balance ?? null,
+      balance: balanceText(item.balance),
       valueUsd: usd(item.value_usd),
       unrealizedPnlUsd: usd(stats.get(item.address)?.unrealized_pnl_usd),
     }))

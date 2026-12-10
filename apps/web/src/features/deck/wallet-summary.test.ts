@@ -43,3 +43,27 @@ describe('summarizeWallet', () => {
     });
   });
 });
+
+describe('summarizeWallet with numeric USD values', () => {
+  // Regression: the upstream may send numbers where the types say decimal strings; `usd()` used to
+  // call `.trim()` on them and the whole deck fell into its error boundary after sign-in.
+  it('accepts numbers as well as strings and never throws', () => {
+    const balances = {
+      attributes: {
+        total_value_usd: 2767.8,
+        balances: [{ address: 'big', symbol: 'NVDAX', balance: 12.5, value_usd: 2257.75 }],
+      },
+    } as unknown as Parameters<typeof summarizeWallet>[0];
+    const pnl = {
+      attributes: { total_unrealized_pnl_usd: 12, total_realized_pnl_usd: 0, token_stats: [] },
+    } as unknown as Parameters<typeof summarizeWallet>[1];
+
+    const summary = summarizeWallet(balances, pnl);
+
+    expect(summary.totalUsd).toBe(2767.8);
+    expect(summary.unrealizedPnlUsd).toBe(12);
+    expect(summary.holdings.map((h) => [h.symbol, h.valueUsd, h.balance])).toEqual([
+      ['NVDAX', 2257.75, '12.5'],
+    ]);
+  });
+});
