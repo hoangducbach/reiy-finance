@@ -15,6 +15,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
+import { pickImageUrl } from '@reiy/core';
 import { formatCloseDate } from '@/features/market/format';
 import type { TradeRequest } from '@/features/trade/api';
 import { SheetTradePanel } from '@/features/trade/components/sheet-trade-panel';
@@ -25,6 +26,7 @@ import { cn } from '@/lib/utils';
 import type { AssetSolanaToken, TokenQuote } from '../api';
 import { useAssetDetail, useLiveTokenQuotes, useTokenSafety } from '../hooks';
 import { buildTokenOptions, type TokenOption } from '../token-options';
+import { AssetTokenLogo } from './asset-token-logo';
 import { SafetySummary } from './safety-summary';
 import { TokenOptionList } from './token-option-list';
 
@@ -140,14 +142,25 @@ function AssetSheetBody({
 
   const name = detail.data?.name ?? command?.assetName ?? 'Asset';
   const ticker = detail.data?.symbol?.toUpperCase() ?? null;
+  // The command already carries the logo, so a sheet opened from the feed shows it at once.
+  const assetImage = pickImageUrl(detail.data?.image) ?? command?.assetImage ?? null;
 
   return (
     <>
       <SheetHeader className="gap-3 rounded-t-[inherit] border-b border-border bg-linear-to-b from-foreground/2 to-transparent px-6 pt-6 pb-5 pr-16">
         <SectionLabel>{ticker ? `${ticker} · US stock` : 'US stock'}</SectionLabel>
-        <SheetTitle className="text-3xl font-light tracking-[-0.02em] text-balance">
-          {name}
-        </SheetTitle>
+        <div className="flex items-center gap-4">
+          {/* Decorative: the title next to it names the asset. */}
+          <AssetTokenLogo
+            assetImage={assetImage}
+            fallbackText={ticker ?? name}
+            size="lg"
+            className="shadow-lg shadow-black"
+          />
+          <SheetTitle className="min-w-0 text-3xl font-light tracking-[-0.02em] text-balance">
+            {name}
+          </SheetTitle>
+        </div>
         <SheetDescription className="font-mono text-xs tabular-nums">
           {referenceCloseUsd !== null && closeDate
             ? `NYSE previous close ${formatUsd(referenceCloseUsd)} · ${closeDate}`
@@ -205,6 +218,7 @@ function AssetSheetBody({
             </p>
           ) : (
             <TokenOptionList
+              assetImage={assetImage}
               options={options}
               selectedMint={selectedMint}
               onSelect={onSelectMint}
@@ -218,7 +232,7 @@ function AssetSheetBody({
         <SafetySummary safety={safety} symbol={selected?.symbol ?? null} />
 
         <SheetTradePanel
-          request={tradeRequest(assetId, name, command, selected)}
+          request={tradeRequest(assetId, name, assetImage, command, selected)}
           blocked={safety.data?.canTrade === false}
           safetyReady={safety.data !== undefined}
           onReview={onTrade}
@@ -243,6 +257,7 @@ function commandToken(command: Command): AssetSolanaToken {
 function tradeRequest(
   assetId: string,
   assetName: string,
+  assetImage: string | null,
   command: Command | null,
   selected: TokenOption | null,
 ): TradeRequest | null {
@@ -254,6 +269,7 @@ function tradeRequest(
     kind: 'asset',
     assetId,
     assetName,
+    assetImage,
     token: { mint: selected.mint, symbol: selected.symbol, issuerId: selected.issuerId },
   };
 }

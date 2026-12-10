@@ -79,6 +79,11 @@ Rules:
   arrow icon, as in the price-card reference.
 - One highlight color per component at a time, except charts that show both directions.
 
+Logos are the exception to the monochrome rule: stock and issuer logos (CoinGecko images) show in
+full color because they are content, not decoration. They sit in a round avatar (`AssetLogo`),
+never fill large areas, and never carry meaning on their own: the name or ticker is always in text
+next to them. Without a logo the avatar shows the ticker's first two letters on `--secondary`.
+
 ### 2.3 Light effects
 
 | Effect           | Recipe                                                                                                                                                                  |
@@ -166,6 +171,9 @@ landed" success state. Both are React Three Fiber; code in `apps/web/src/compone
   motion is allowed; otherwise it is `demand` and renders only on drag or key input. Budget: the
   lazy 3D chunks stay under 300 KB gzipped (about 270 KB now, shared by the hero and every coin)
   and the font JSON under 150 KB.
+- Logo: given a stock logo on a CORS-safe host (`coin-images.coingecko.com`), each coin face shows
+  it as an unlit texture (`crossOrigin: anonymous`, true colors) in a thin chrome bezel, with the
+  ticker smaller below. Any other host, or a texture that fails to load, keeps the ticker-only face.
 - Fallback: the 2D chrome text (section 2.3) for the hero and a flat token-styled coin for
   `TokenCoin` render on the server and stay when WebGL is missing or the scene fails. The box is
   reserved by its size classes, and the fallback fades out only after the first 3D frame, so the
@@ -180,16 +188,17 @@ landed" success state. Both are React Three Fiber; code in `apps/web/src/compone
 
 Built with shadcn/ui (Radix primitives), styled only through the tokens above.
 
-| Component      | Rules                                                                                                                                                                                                     |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Button         | Primary: white fill, black text. Secondary: outline. Ghost for toolbars. Min height 44px on touch. Show a spinner and disable while an async action runs                                                  |
-| Price card     | `--surface-1`, 16px radius, pair label in mono (`NVDAX/USDC`), name, price with muted decimals, change pill with arrow + sign, sparkline with a signal-tinted area fill and glow                          |
-| Badge          | Pill, 10–16% tinted background. Variants: issuer (neutral), `Gasless` (positive), `Paused` / `Multiplier window` (warning), `Loan participation` (warning), `Permanent delegate` (neutral with info icon) |
-| Table/screener | Sticky header, tabular numbers, right-aligned numbers, row hover `--surface-2`, virtualized past 100 rows                                                                                                 |
-| Trade panel    | Buy/Sell segmented control, amount input with max button, quote summary, safety status line, one primary button                                                                                           |
-| Toasts         | `sonner` with semantic variants (`toast.success`, `toast.error`); include the transaction signature link on success                                                                                       |
-| Dialogs/sheets | Wallet connect, order review. Focus trapped, Escape closes                                                                                                                                                |
-| Attribution    | Every block that shows CoinGecko `/onchain/*` data shows the GeckoTerminal logo and "Powered by CoinGecko API"                                                                                            |
+| Component      | Rules                                                                                                                                                                                                                             |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Button         | Primary: white fill, black text. Secondary: outline. Ghost for toolbars. Min height 44px on touch. Show a spinner and disable while an async action runs                                                                          |
+| Price card     | `--surface-1`, 16px radius, pair label in mono (`NVDAX/USDC`), name, price with muted decimals, change pill with arrow + sign, sparkline with a signal-tinted area fill and glow                                                  |
+| Asset logo     | `AssetLogo` (shadcn `Avatar`): round stock logo, optional issuer logo badge in the bottom-right corner, ticker letters as fallback. `alt=""` (decorative) wherever the name is in adjacent text; fixed width/height, lazy loading |
+| Badge          | Pill, 10–16% tinted background. Variants: issuer (neutral), `Gasless` (positive), `Paused` / `Multiplier window` (warning), `Loan participation` (warning), `Permanent delegate` (neutral with info icon)                         |
+| Table/screener | Sticky header, tabular numbers, right-aligned numbers, row hover `--surface-2`, virtualized past 100 rows                                                                                                                         |
+| Trade panel    | Buy/Sell segmented control, amount input with max button, quote summary, safety status line, one primary button                                                                                                                   |
+| Toasts         | `sonner` with semantic variants (`toast.success`, `toast.error`); include the transaction signature link on success                                                                                                               |
+| Dialogs/sheets | Wallet connect, order review. Focus trapped, Escape closes                                                                                                                                                                        |
+| Attribution    | Every block that shows CoinGecko `/onchain/*` data shows the GeckoTerminal logo and "Powered by CoinGecko API"                                                                                                                    |
 
 Icons: Lucide only (installed by shadcn). No emoji as icons.
 
@@ -230,7 +239,7 @@ Icons: Lucide only (installed by shadcn). No emoji as icons.
 
 ## 11. Pre-delivery checklist (per screen)
 
-- [ ] Only monochrome surfaces; highlights only as signals
+- [ ] Only monochrome surfaces; highlights only as signals; logos are the only full-color content
 - [ ] Tabular numbers on every figure
 - [ ] Focus states visible, keyboard order matches visual order
 - [ ] `prefers-reduced-motion` respected

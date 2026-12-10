@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stubImageLoading } from '@/components/test-images';
 import { makeCommand } from '@/features/commands/testing';
 import { UNAVAILABLE_WALLET_SESSION, WalletSessionContext } from '@/features/wallet/wallet-session';
 import type { WalletSession } from '@/features/wallet/types';
@@ -93,6 +94,9 @@ interface Call {
   body: Record<string, unknown>;
 }
 
+const ISSUERS_PATH = '/api/rwa/issuers/';
+const issuerLogo = (id: string) => `https://coin-images.coingecko.com/categories/images/${id}.jpg`;
+
 function stubFetch(routes: Record<string, Answer | Answer[]>) {
   const calls: Call[] = [];
   const queues = Object.fromEntries(
@@ -105,6 +109,14 @@ function stubFetch(routes: Record<string, Answer | Answer[]>) {
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      // Issuer badges load their logo on their own; the trade calls are what these tests check.
+      if (url.startsWith(ISSUERS_PATH)) {
+        const id = url.slice(ISSUERS_PATH.length);
+        return new Response(JSON.stringify({ data: { id, name: id, image: issuerLogo(id) } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       calls.push({ url, body: JSON.parse(String(init?.body ?? '{}')) });
       const route = queues[url];
       const answer = Array.isArray(route) ? (route.length > 1 ? route.shift() : route[0]) : route;
@@ -181,6 +193,41 @@ afterEach(() => {
 });
 
 describe('TradeDialog', () => {
+  it('shows the stock logo with issuer badges on the amount step, the order and the coin', async () => {
+    stubImageLoading();
+    const user = userEvent.setup();
+    stubFetch({ '/api/commands/prepare': { status: 200, body: { data: prepared() } } });
+    renderFlow(signedIn());
+    const logoOf = (root: Element | null | undefined) =>
+      root?.querySelector('[data-slot="asset-logo"]') as HTMLElement | null;
+    const badgeOf = (root: Element | null | undefined) =>
+      logoOf(root)?.querySelector('[data-slot="asset-logo-badge"] img')?.getAttribute('src');
+
+    start({ kind: 'command', command: buyCommand });
+    const heading = within(dialog()).getByRole('heading', { name: 'How much to spend?' });
+    // Decorative before the title; the label above names the asset.
+    const headerLogo = logoOf(heading.parentElement);
+    expect(headerLogo?.getAttribute('aria-hidden')).toBe('true');
+    expect(headerLogo?.querySelector('img')?.getAttribute('src')).toBe(buyCommand.assetImage);
+    await waitFor(() => expect(badgeOf(heading.parentElement)).toBe(issuerLogo('xstocks')));
+
+    await user.click(screen.getByRole('button', { name: 'Review order' }));
+    await screen.findByRole('heading', { name: 'Buy SPYX' });
+
+    // The flat coin (jsdom has no WebGL) shows the logo under the coin's one accessible name.
+    const coin = within(dialog()).getByRole('img', { name: 'SPYX token coin' });
+    expect(coin.querySelector('img')?.getAttribute('src')).toBe(buyCommand.assetImage);
+    // The chosen token and each alternative carry their own issuer's badge.
+    await waitFor(() =>
+      expect(badgeOf(screen.getByText('0.042087 SPYX'))).toBe(issuerLogo('xstocks')),
+    );
+    const alternatives = within(dialog()).getAllByRole('listitem');
+    const ondo = alternatives.find((item) => item.textContent?.startsWith('SPYON'));
+    await waitFor(() => expect(badgeOf(ondo)).toBe(issuerLogo('ondo')));
+    const noIssuer = alternatives.find((item) => item.textContent?.startsWith('SPYB'));
+    expect(logoOf(noIssuer)?.querySelector('[data-slot="asset-logo-badge"]')).toBeNull();
+  });
+
   it('buys from a command: amount, prepare, confirm, sign only, execute', async () => {
     const user = userEvent.setup();
     const calls = stubFetch({
@@ -314,6 +361,7 @@ describe('TradeDialog', () => {
         kind: 'asset',
         assetId: 'sp500-tokenized-etf',
         assetName: 'S&P 500 ETF',
+        assetImage: null,
         token: { mint: O, symbol: 'SPYON', issuerId: 'ondo-tokenized-assets' },
       },
       { amount: '25', review: true },

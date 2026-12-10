@@ -75,6 +75,8 @@ export type TradeRequest =
       kind: 'asset';
       assetId: string;
       assetName: string;
+      /** The stock's logo (https), or `null`. */
+      assetImage: string | null;
       token: PreparedToken;
     };
 
@@ -90,6 +92,10 @@ export function tradeToken(request: TradeRequest): PreparedToken {
 
 export function tradeAssetName(request: TradeRequest): string {
   return request.kind === 'command' ? request.command.assetName : request.assetName;
+}
+
+export function tradeAssetImage(request: TradeRequest): string | null {
+  return request.kind === 'command' ? request.command.assetImage : request.assetImage;
 }
 
 /** The devnet demo asset (API.md, "Devnet demo asset"): shown in the feed, never tradable. */

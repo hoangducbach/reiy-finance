@@ -22,6 +22,7 @@ import {
   formatPremiumRelative,
   formatUsdAmount,
 } from '@/features/market/format';
+import { AssetTokenLogo } from '@/features/assets/components/asset-token-logo';
 import { formatUsd } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -140,7 +141,16 @@ export const CommandCard = memo(function CommandCard({
               <SeverityIcon aria-hidden="true" className="size-3.5" />
               {severity.label}
             </span>
-            <span className="truncate text-sm text-muted-foreground">{command.assetName}</span>
+            <span className="flex min-w-0 items-center gap-2">
+              {/* Decorative: the asset name is the text right next to it. */}
+              <AssetTokenLogo
+                assetImage={command.assetImage}
+                fallbackText={token.symbol}
+                issuerId={token.issuerId}
+                size="sm"
+              />
+              <span className="truncate text-sm text-muted-foreground">{command.assetName}</span>
+            </span>
           </div>
 
           <h3

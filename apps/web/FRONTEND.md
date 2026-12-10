@@ -101,6 +101,14 @@ Boundaries:
 - Toasts: mount `<Toaster />` from `@/components/ui/sonner` once in the root layout; use
   `toast.success` / `toast.error`, never bare `toast()` for outcomes.
 - Tooltips need `<TooltipProvider>` once near the root.
+- Logos: `AssetLogo` (`src/components/asset-logo.tsx`, built on `Avatar`) renders a stock logo
+  with an optional issuer badge and a ticker-letter fallback; it is decorative unless given a
+  `label`. In features use `AssetTokenLogo` (`features/assets/components`), which looks up the
+  issuer badge through `GET /api/rwa/issuers/{id}` (`useIssuerLogo`, one query per issuer). Only
+  `https:` URLs are rendered (`httpsImageUrl` from `@reiy/core`). Logos on a CORS-safe host load
+  with `crossOrigin="anonymous"`, the same mode as the coin texture: Chrome would otherwise reuse
+  the no-CORS copy from its image cache and the texture request would fail. Tests stub image loading with
+  `stubImageLoading()` from `src/components/test-images.ts` (jsdom never loads images).
 
 ## 6. Data fetching (REST)
 
@@ -238,12 +246,12 @@ Rules:
 `src/components/three` holds every 3D scene (rules and look in `design-system.md` §6). Use the
 exported components; do not create other canvases.
 
-| Export                                                                                | Use                                                                                                                                            |
-| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `HeroWordmark({ className })`                                                         | Landing chrome "REIY". Give it a fixed height (`h-36 sm:h-48 md:h-64`).                                                                        |
-| `TokenCoin({ symbol, size?, spinOnMount?, interactive?, className?, 'aria-label'? })` | Chrome coin with the ticker. `size`: `sm` 56px, `md` 96px, `lg` 160px. `spinOnMount` for the success state; `interactive={false}` to decorate. |
-| `HeroAtmosphere()`                                                                    | The hero's light: spotlight glow, monochrome Aceternity `Spotlight`, Magic UI `Particles` (off under reduced motion).                          |
-| `ChromeText`, `CHROME_TEXT_CLASS`                                                     | 2D chrome text from tokens; decorative or display sizes only (its dark band is under 4.5:1).                                                   |
+| Export                                                                                           | Use                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HeroWordmark({ className })`                                                                    | Landing chrome "REIY". Give it a fixed height (`h-36 sm:h-48 md:h-64`).                                                                                                                                                                                                      |
+| `TokenCoin({ symbol, imageUrl?, size?, spinOnMount?, interactive?, className?, 'aria-label'? })` | Chrome coin with the ticker. `size`: `sm` 56px, `md` 96px, `lg` 160px. `spinOnMount` for the success state; `interactive={false}` to decorate. `imageUrl`: stock logo on the faces when its host is in `CORS_IMAGE_HOSTS` (`src/lib/cors-images.ts`), ticker only otherwise. |
+| `HeroAtmosphere()`                                                                               | The hero's light: spotlight glow, monochrome Aceternity `Spotlight`, Magic UI `Particles` (off under reduced motion).                                                                                                                                                        |
+| `ChromeText`, `CHROME_TEXT_CLASS`                                                                | 2D chrome text from tokens; decorative or display sizes only (its dark band is under 4.5:1).                                                                                                                                                                                 |
 
 How they load:
 

@@ -17,7 +17,10 @@ vi.mock('./token-coin-scene', () => {
 });
 vi.mock('./webgl', () => ({ detectWebGL: () => true }));
 
+import { stubImageLoading } from '../test-images';
 import { TokenCoin } from './token-coin';
+
+const LOGO = 'https://coin-images.coingecko.com/coins/images/1/small/nvidia.png';
 
 beforeEach(() => {
   scene.imported.mockClear();
@@ -76,5 +79,38 @@ describe('TokenCoin', () => {
 
     await screen.findByTestId('coin-scene');
     expect(scene.props).toHaveBeenLastCalledWith(expect.objectContaining({ animate: false }));
+  });
+});
+
+describe('TokenCoin logo', () => {
+  it('passes a CORS-safe logo to the scene as its texture', async () => {
+    const browser = stubBrowser();
+    render(<TokenCoin symbol="NVDAx" imageUrl={LOGO} />);
+    act(() => browser.setInView(true));
+
+    await screen.findByTestId('coin-scene');
+    expect(scene.props).toHaveBeenLastCalledWith(expect.objectContaining({ textureUrl: LOGO }));
+  });
+
+  it('keeps the ticker-only faces for a logo on a host without CORS', async () => {
+    const browser = stubBrowser();
+    render(
+      <TokenCoin symbol="NVDAx" imageUrl="https://assets.coingecko.com/coins/images/1/a.png" />,
+    );
+    act(() => browser.setInView(true));
+
+    await screen.findByTestId('coin-scene');
+    expect(scene.props).toHaveBeenLastCalledWith(expect.objectContaining({ textureUrl: null }));
+  });
+
+  it("shows the logo above the ticker in the flat coin, under the coin's one name", () => {
+    stubBrowser();
+    stubImageLoading();
+    render(<TokenCoin symbol="NVDAx" imageUrl={LOGO} />);
+
+    const coin = screen.getByRole('img', { name: 'NVDAx token coin' });
+    expect(coin.querySelector('img')?.getAttribute('src')).toBe(LOGO);
+    expect(coin.querySelector('img')?.getAttribute('alt')).toBe('');
+    expect(coin.textContent).toBe('NVDAx');
   });
 });

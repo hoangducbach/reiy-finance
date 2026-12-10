@@ -10,6 +10,7 @@ import { useMediaQuery } from '@/hooks/use-media-query';
 import { formatUsd } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { TokenOption } from '../token-options';
+import { AssetTokenLogo } from './asset-token-logo';
 
 /**
  * "Ways to own {asset} on Solana": one row per Solana token. Rows act as a single-choice list
@@ -21,11 +22,14 @@ import type { TokenOption } from '../token-options';
  * rows are flat.
  */
 export function TokenOptionList({
+  assetImage = null,
   options,
   selectedMint,
   onSelect,
   hasReference,
 }: {
+  /** The stock's logo; each row shows it with the token issuer's logo as a badge. */
+  assetImage?: string | null;
   options: readonly TokenOption[];
   selectedMint: string | null;
   onSelect: (mint: string) => void;
@@ -55,8 +59,16 @@ export function TokenOptionList({
             )}
           >
             <Layer as3d={tilt} depth={lift ? 28 : 0}>
-              <span className="flex w-full items-baseline justify-between gap-3">
-                <span className="flex min-w-0 items-baseline gap-2">
+              <span className="flex w-full items-center justify-between gap-3">
+                <span className="flex min-w-0 items-center gap-2.5">
+                  {/* Decorative: the symbol and issuer name follow as text. */}
+                  <AssetTokenLogo
+                    assetImage={assetImage}
+                    fallbackText={option.symbol}
+                    issuerId={option.issuerId}
+                    size="sm"
+                    className="self-center"
+                  />
                   <span className="font-mono text-sm font-medium text-foreground">
                     {option.symbol}
                   </span>

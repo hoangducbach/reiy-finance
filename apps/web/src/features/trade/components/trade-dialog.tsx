@@ -13,8 +13,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { AssetTokenLogo } from '@/features/assets/components/asset-token-logo';
 import { formatTokenAmount } from '@/lib/format';
-import { tradeAssetName, tradeSide, tradeToken } from '../api';
+import { tradeAssetImage, tradeAssetName, tradeSide, tradeToken } from '../api';
 import type { TradeErrorView } from '../errors';
 import { isBusy, type TradeState } from '../machine';
 import { SignatureLink } from '../toasts';
@@ -82,6 +83,7 @@ function TradeDialogBody({
   const side = tradeSide(state.request);
   const token = tradeToken(state.request);
   const assetName = tradeAssetName(state.request);
+  const assetImage = tradeAssetImage(state.request);
   const label = `${side === 'buy' ? 'Buy' : 'Sell'} · ${assetName}`;
 
   switch (state.status) {
@@ -92,6 +94,14 @@ function TradeDialogBody({
           <Header
             label={label}
             title="How much to spend?"
+            logo={
+              <AssetTokenLogo
+                assetImage={assetImage}
+                fallbackText={token.symbol}
+                issuerId={token.issuerId}
+                size="md"
+              />
+            }
             description={
               state.request.kind === 'command'
                 ? `Reiy compares the ${assetName} tokens on Solana and picks the one that gives you the most shares.`
@@ -162,6 +172,7 @@ function TradeDialogBody({
             quote={quote}
             side={side}
             assetName={assetName}
+            assetImage={assetImage}
             expiresAtMs={expireAt === null ? null : expireAt - EXPIRY_MARGIN_MS}
             expired={state.status === 'expired'}
           />
@@ -206,7 +217,7 @@ function TradeDialogBody({
       return (
         <>
           <div className="flex flex-col items-center gap-3">
-            <TokenCoinSlot symbol={state.quote.chosen.symbol} spinOnMount />
+            <TokenCoinSlot symbol={state.quote.chosen.symbol} imageUrl={assetImage} spinOnMount />
             <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-positive/25 bg-positive/12 px-2.5 font-mono text-[11px] tracking-[0.12em] text-positive uppercase">
               <CircleCheck aria-hidden="true" className="size-3.5" />
               Confirmed on Solana
@@ -294,17 +305,30 @@ function Header({
   label,
   title,
   description,
+  logo,
 }: {
   label: string;
   title: string;
   description: string;
+  /** Decorative logo before the title; the label above already names the asset. */
+  logo?: ReactNode;
 }) {
+  const heading = (
+    <DialogTitle className="text-2xl leading-tight font-light tracking-[-0.02em] text-balance">
+      {title}
+    </DialogTitle>
+  );
   return (
     <DialogHeader className="gap-3 pr-10">
       <SectionLabel>{label}</SectionLabel>
-      <DialogTitle className="text-2xl leading-tight font-light tracking-[-0.02em] text-balance">
-        {title}
-      </DialogTitle>
+      {logo ? (
+        <div className="flex items-center gap-3">
+          {logo}
+          {heading}
+        </div>
+      ) : (
+        heading
+      )}
       <DialogDescription className="text-sm leading-relaxed">{description}</DialogDescription>
     </DialogHeader>
   );

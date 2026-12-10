@@ -7,6 +7,7 @@ import { MotionGlobalConfig } from 'motion/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as MotionModule from 'motion/react';
+import { stubImageLoading } from '@/components/test-images';
 import { UNAVAILABLE_WALLET_SESSION, WalletSessionContext } from '@/features/wallet/wallet-session';
 import { makeCommand } from '../testing';
 import { CommandFeed } from './command-feed';
@@ -94,6 +95,7 @@ const alert: Command = makeCommand({
   type: 'safety_alert',
   assetId: 'paused-corp',
   assetName: 'Paused Corp',
+  assetImage: null,
   token: { mint: 'PAUSx1111111111111111111111111111111111111', symbol: 'PAUSX', issuerId: null },
   title: 'PAUSX is paused by its issuer — trading is blocked',
   action: { kind: 'view' },
@@ -164,6 +166,35 @@ describe('CommandFeed', () => {
     // The session chip reads the first command's metrics.
     expect(screen.getByText('NYSE open')).toBeTruthy();
     expect(screen.getByText(/^updated /)).toBeTruthy();
+  });
+
+  it('shows the stock logo with the issuer badge left of the asset name, decoratively', async () => {
+    stubImageLoading();
+    const xstocksLogo = 'https://coin-images.coingecko.com/categories/images/20712/small/x.jpg';
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
+      String(input) === '/api/rwa/issuers/xstocks'
+        ? Response.json({ data: { id: 'xstocks', name: 'xStocks', image: xstocksLogo } })
+        : Response.json({ error: { code: 'NOT_FOUND', message: 'x' } }, { status: 404 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    renderFeed();
+    emit('snapshot', { commands: [alert, buy], attribution: 'Powered by CoinGecko API' });
+
+    const [alertCard, buyCard] = screen.getAllByRole('article');
+    const buyLogo = buyCard!.querySelector('[data-slot="asset-logo"]') as HTMLElement;
+    // Hidden from assistive tech: the asset name right next to it says the same.
+    expect(buyLogo.getAttribute('aria-hidden')).toBe('true');
+    expect(buyLogo.nextElementSibling?.textContent).toBe('S&P 500 ETF');
+    expect(buyLogo.querySelector('img')?.getAttribute('src')).toBe(buy.assetImage);
+    await waitFor(() =>
+      expect(buyLogo.querySelector('[data-slot="asset-logo-badge"] img')?.getAttribute('src')).toBe(
+        xstocksLogo,
+      ),
+    );
+    // No logo and no issuer: the ticker letters, and no issuer request.
+    const alertLogo = alertCard!.querySelector('[data-slot="asset-logo"]') as HTMLElement;
+    expect(alertLogo.textContent).toBe('PA');
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual(['/api/rwa/issuers/xstocks']);
   });
 
   it('shows the calm empty state for an empty feed', () => {

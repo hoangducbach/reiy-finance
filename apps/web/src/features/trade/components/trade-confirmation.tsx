@@ -1,6 +1,7 @@
 'use client';
 
 import { Fuel, Info, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { AssetTokenLogo } from '@/features/assets/components/asset-token-logo';
 import { describeSafety, type SafetyTone } from '@/features/assets/safety-text';
 import { useNow } from '@/hooks/use-now';
 import { formatTokenAmount } from '@/lib/format';
@@ -21,6 +22,8 @@ export interface TradeConfirmationProps {
   quote: TradeQuote;
   side: TradeSide;
   assetName: string;
+  /** The stock's logo (https) for the coin face and the token rows; `null` shows the ticker. */
+  assetImage?: string | null;
   /** Epoch ms when the quote stops being signable; `null` hides the countdown. */
   expiresAtMs: number | null;
   expired: boolean;
@@ -35,6 +38,7 @@ export function TradeConfirmation({
   quote,
   side,
   assetName,
+  assetImage = null,
   expiresAtMs,
   expired,
 }: TradeConfirmationProps) {
@@ -48,7 +52,12 @@ export function TradeConfirmation({
   return (
     <div className={cn('flex flex-col gap-5', expired && 'opacity-60')}>
       <div className="relative overflow-hidden rounded-2xl border border-border-strong bg-linear-to-b from-secondary to-card shadow-2xl shadow-black">
-        <TokenCoinSlot symbol={chosen.symbol} interactive className="mx-auto mt-4" />
+        <TokenCoinSlot
+          symbol={chosen.symbol}
+          imageUrl={assetImage}
+          interactive
+          className="mx-auto mt-4"
+        />
         <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-3 p-4 pt-2">
           <dt className="text-sm text-muted-foreground">
             {side === 'buy' ? 'You pay' : 'You sell'}
@@ -60,7 +69,16 @@ export function TradeConfirmation({
           <dd className="flex flex-col items-end gap-0.5 text-right">
             <span className="text-2xl font-light tracking-[-0.02em] text-foreground tabular-nums">
               {side === 'buy' ? (
-                `${shares} ${chosen.symbol}`
+                <span className="inline-flex items-center gap-2">
+                  {/* Decorative: the symbol follows as text. */}
+                  <AssetTokenLogo
+                    assetImage={assetImage}
+                    fallbackText={chosen.symbol}
+                    issuerId={chosen.issuerId}
+                    size="sm"
+                  />
+                  {`${shares} ${chosen.symbol}`}
+                </span>
               ) : (
                 <TickerText text={usdc} unit="USDC" />
               )}
@@ -77,7 +95,11 @@ export function TradeConfirmation({
       ) : null}
 
       {quote.alternatives.length > 0 ? (
-        <Alternatives alternatives={quote.alternatives} chosenSymbol={chosen.symbol} />
+        <Alternatives
+          alternatives={quote.alternatives}
+          chosenSymbol={chosen.symbol}
+          assetImage={assetImage}
+        />
       ) : null}
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 font-mono text-xs text-muted-foreground tabular-nums">
@@ -121,9 +143,11 @@ export function TradeConfirmation({
 function Alternatives({
   alternatives,
   chosenSymbol,
+  assetImage,
 }: {
   alternatives: readonly PreparedAlternative[];
   chosenSymbol: string;
+  assetImage: string | null;
 }) {
   return (
     <div className="flex flex-col gap-2">
@@ -134,9 +158,17 @@ function Alternatives({
         {alternatives.map((alternative) => (
           <li
             key={alternative.mint}
-            className="flex items-baseline justify-between gap-3 text-sm text-muted-foreground tabular-nums"
+            className="flex items-center justify-between gap-3 text-sm text-muted-foreground tabular-nums"
           >
-            <span className="font-mono text-foreground">{alternative.symbol}</span>
+            <span className="inline-flex items-center gap-2 font-mono text-foreground">
+              <AssetTokenLogo
+                assetImage={assetImage}
+                fallbackText={alternative.symbol}
+                issuerId={alternative.issuerId}
+                size="xs"
+              />
+              {alternative.symbol}
+            </span>
             <span className="text-right">{alternativeText(alternative, chosenSymbol)}</span>
           </li>
         ))}

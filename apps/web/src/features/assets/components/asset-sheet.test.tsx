@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import type { TokenSafetyReport } from '@reiy/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as MotionModule from 'motion/react';
+import { stubImageLoading } from '@/components/test-images';
 import { makeCommand } from '@/features/commands/testing';
 import type { WalletSession } from '@/features/wallet/types';
 import { UNAVAILABLE_WALLET_SESSION, WalletSessionContext } from '@/features/wallet/wallet-session';
@@ -65,6 +66,11 @@ const ASSET = {
   id: 'sp500-tokenized-etf',
   name: 'S&P 500 ETF',
   symbol: 'spy',
+  image: {
+    thumb: 'https://coin-images.coingecko.com/coins/images/66695/thumb/spy.png',
+    small: 'https://coin-images.coingecko.com/coins/images/66695/small/spy.png',
+    large: 'https://coin-images.coingecko.com/coins/images/66695/large/spy.png',
+  },
   solanaTokens: [
     { symbol: 'SPYX', issuer_details: { id: 'xstocks', name: 'xStocks' }, solanaMint: X },
     {
@@ -74,6 +80,9 @@ const ASSET = {
     },
   ],
 };
+
+const SPY_LOGO = ASSET.image.small;
+const issuerLogo = (id: string) => `https://coin-images.coingecko.com/categories/images/${id}.jpg`;
 
 type Route = (url: string) => { status: number; body: unknown } | undefined;
 
@@ -106,6 +115,10 @@ const defaultRoutes: Route = (url) => {
         attribution: 'Powered by CoinGecko API',
       },
     };
+  }
+  if (url.startsWith('/api/rwa/issuers/')) {
+    const id = url.slice('/api/rwa/issuers/'.length);
+    return { status: 200, body: { data: { id, name: id, image: issuerLogo(id) } } };
   }
   if (url === `/api/rwa/tokens/${X}/safety`) return { status: 200, body: { data: safety() } };
   if (url === `/api/rwa/tokens/${O}/safety`) {
@@ -147,8 +160,11 @@ function renderSheet(
   return { ...handlers, rerender: (next: Partial<AssetSheetProps>) => rerender(element(next)) };
 }
 
+/** The token row (a toggle button) whose text names `symbol`. */
 function tokenButton(symbol: string): HTMLElement {
-  return screen.getAllByRole('button').find((button) => button.textContent?.startsWith(symbol))!;
+  return screen
+    .getAllByRole('button')
+    .find((button) => button.hasAttribute('aria-pressed') && button.textContent?.includes(symbol))!;
 }
 
 beforeEach(() => {
@@ -188,6 +204,37 @@ describe('AssetSheet', () => {
     expect(oRow.getAttribute('aria-pressed')).toBe('false');
 
     expect(screen.getByRole('link', { name: 'Powered by CoinGecko API' })).toBeTruthy();
+  });
+
+  it('shows the stock logo by the title and on every row, with the issuer as a badge', async () => {
+    stubImageLoading();
+    stubFetch(defaultRoutes);
+    renderSheet();
+
+    const title = await screen.findByRole('heading', { name: 'S&P 500 ETF' });
+    const header = title.parentElement!.querySelector('[data-slot="asset-logo"]') as HTMLElement;
+    // Decorative next to the title, and the detail's `small` logo.
+    expect(header.getAttribute('aria-hidden')).toBe('true');
+    expect(header.querySelector('img')?.getAttribute('src')).toBe(SPY_LOGO);
+    expect(header.querySelector('img')?.getAttribute('width')).toBe('56');
+    await screen.findByText('$594.00');
+
+    for (const [symbol, issuer] of [
+      ['SPYX', 'xstocks'],
+      ['SPYON', 'ondo'],
+    ] as const) {
+      const row = tokenButton(symbol);
+      const logo = row.querySelector('[data-slot="asset-logo"]') as HTMLElement;
+      expect(logo.getAttribute('aria-hidden')).toBe('true');
+      expect(logo.querySelector('img')?.getAttribute('src')).toBe(SPY_LOGO);
+      await waitFor(() =>
+        expect(logo.querySelector('[data-slot="asset-logo-badge"] img')?.getAttribute('src')).toBe(
+          issuerLogo(issuer),
+        ),
+      );
+    }
+    // The row's accessible name stays the token's own text.
+    expect(tokenButton('SPYON').textContent?.startsWith('SPYON')).toBe(true);
   });
 
   it('opens one price stream for the asset mints and applies live prices', async () => {
@@ -332,6 +379,7 @@ describe('AssetSheet', () => {
         kind: 'asset',
         assetId: 'sp500-tokenized-etf',
         assetName: 'S&P 500 ETF',
+        assetImage: SPY_LOGO,
         token: { mint: O, symbol: 'SPYON', issuerId: 'ondo' },
       },
       '20',
@@ -394,13 +442,21 @@ describe('AssetSheet', () => {
     const demo = makeCommand({
       assetId: 'reiy-demo',
       assetName: 'Reiy Demo Stock (devnet)',
+      assetImage: null,
       token: { mint: X, symbol: 'DEMOx', issuerId: 'reiy-demo' },
     });
-    stubFetch((url) => (url.startsWith('/api/rwa/assets/') ? undefined : defaultRoutes(url)));
+    const fetchMock = stubFetch((url) =>
+      url.startsWith('/api/rwa/assets/') ? undefined : defaultRoutes(url),
+    );
     renderSheet({ assetId: 'reiy-demo', command: demo });
 
     expect(await screen.findByText('DEMOx')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Reiy Demo Stock (devnet)' })).toBeTruthy();
+    const title = screen.getByRole('heading', { name: 'Reiy Demo Stock (devnet)' });
+    // No logo for the devnet token: the name's first letters, and no issuer lookup.
+    expect(title.parentElement!.querySelector('[data-slot="asset-logo"]')?.textContent).toBe('RE');
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).not.toContainEqual(
+      expect.stringContaining('/api/rwa/issuers/'),
+    );
     expect(screen.queryByText('We could not find this asset.')).toBeNull();
   });
 

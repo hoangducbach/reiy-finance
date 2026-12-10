@@ -1,4 +1,4 @@
-import type { TokenSafetyReport } from '@reiy/core';
+import type { ImageUrlSet, TokenSafetyReport } from '@reiy/core';
 import { fetchJson, fetchJsonEnvelope, type FetchJsonInit } from '@/lib/api';
 
 /**
@@ -19,7 +19,16 @@ export interface AssetDetail {
   name: string;
   /** Stock ticker, e.g. `SPY`. */
   symbol: string;
+  /** CoinGecko logo sizes, passed through unchecked: read them with `pickImageUrl`. */
+  image?: ImageUrlSet;
   solanaTokens: AssetSolanaToken[];
+}
+
+/** `GET /api/rwa/issuers/{id}` data. `image` is an https URL checked by the BFF, or `null`. */
+export interface IssuerLogo {
+  id: string;
+  name: string;
+  image: string | null;
 }
 
 /** Live view of one token: price from the stream, reserve from the REST read. */
@@ -53,6 +62,7 @@ export interface SafetyStreamEvents {
 /** Cache times match each route's `Cache-Control` (FRONTEND.md §6). */
 export const ASSET_DETAIL_STALE_MS = 300_000;
 export const TOKEN_PRICES_STALE_MS = 15_000;
+export const ISSUER_STALE_MS = 300_000;
 
 export const assetKeys = {
   all: ['asset'] as const,
@@ -60,10 +70,15 @@ export const assetKeys = {
   /** Mints are sorted so the same set always shares one cache entry. */
   quotes: (mints: readonly string[]) => ['token', 'quotes', [...mints].sort().join(',')] as const,
   safety: (mint: string) => ['token', mint, 'safety'] as const,
+  issuer: (issuerId: string) => ['issuer', issuerId] as const,
 };
 
 export function fetchAssetDetail(assetId: string, init?: FetchJsonInit): Promise<AssetDetail> {
   return fetchJson<AssetDetail>(`/api/rwa/assets/${encodeURIComponent(assetId)}`, init);
+}
+
+export function fetchIssuerLogo(issuerId: string, init?: FetchJsonInit): Promise<IssuerLogo> {
+  return fetchJson<IssuerLogo>(`/api/rwa/issuers/${encodeURIComponent(issuerId)}`, init);
 }
 
 export async function fetchTokenQuotes(

@@ -10,11 +10,14 @@ import { cn } from '@/lib/utils';
  */
 export function TokenCoinSlot({
   symbol,
+  imageUrl = null,
   interactive = false,
   spinOnMount = false,
   className,
 }: {
   symbol: string;
+  /** The stock's logo for the coin faces; without a usable one the coin shows the ticker only. */
+  imageUrl?: string | null;
   interactive?: boolean;
   spinOnMount?: boolean;
   className?: string;
@@ -30,7 +33,13 @@ export function TokenCoinSlot({
         className,
       )}
     >
-      <TokenCoin symbol={symbol} size="md" interactive={interactive} spinOnMount={spinOnMount} />
+      <TokenCoin
+        symbol={symbol}
+        imageUrl={imageUrl}
+        size="md"
+        interactive={interactive}
+        spinOnMount={spinOnMount}
+      />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { httpsImageUrl, ISSUER_ID_PATTERN } from '@reiy/core';
 import { isAddress } from '@solana/kit';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -9,6 +10,8 @@ import {
   ASSET_DETAIL_STALE_MS,
   assetKeys,
   fetchAssetDetail,
+  fetchIssuerLogo,
+  ISSUER_STALE_MS,
   fetchTokenQuotes,
   fetchTokenSafety,
   priceStreamUrl,
@@ -26,6 +29,27 @@ export function useAssetDetail(assetId: string | null) {
     enabled: assetId !== null,
     staleTime: ASSET_DETAIL_STALE_MS,
   });
+}
+
+/**
+ * The issuer's logo URL for a token badge, or `null` while loading, without an issuer, or when
+ * the BFF has none. One query per issuer, shared by every badge on the page. A failed read is not
+ * retried: the badge is decoration and the token's text already names the issuer.
+ */
+export function useIssuerLogo(issuerId: string | null | undefined): string | null {
+  const valid =
+    typeof issuerId === 'string' &&
+    ISSUER_ID_PATTERN.test(issuerId) &&
+    // The devnet demo issuer is not on CoinGecko; asking would only cost an upstream 404.
+    issuerId !== DEMO_ISSUER_ID;
+  const query = useQuery({
+    queryKey: assetKeys.issuer(valid ? issuerId : ''),
+    queryFn: ({ signal }) => fetchIssuerLogo(issuerId as string, { signal }),
+    enabled: valid,
+    staleTime: ISSUER_STALE_MS,
+    retry: false,
+  });
+  return valid ? httpsImageUrl(query.data?.image) : null;
 }
 
 /**
@@ -94,6 +118,9 @@ export function useTokenSafety(mint: string | null) {
 
   return { ...query, streamStatus: stream.status };
 }
+
+/** Issuer of the devnet demo token (API.md, "Devnet demo asset"). */
+export const DEMO_ISSUER_ID = 'reiy-demo';
 
 const ASSET_ID = /^[a-z0-9][a-z0-9-]{0,99}$/;
 
