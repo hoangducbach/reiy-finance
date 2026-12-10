@@ -178,8 +178,10 @@ function FeedError({ onRetry }: { onRetry: () => void }) {
         </StateIcon>
         <div className="flex flex-col gap-1">
           <p className="text-base text-foreground">The feed could not start.</p>
+          {/* EventSource exposes no status code, so the cause is unknown here: keep it neutral
+              (a config or upstream outage must not read as the user's fault). */}
           <p className="text-sm text-muted-foreground">
-            The server turned the request down. Check your wallet, then try again.
+            Live market data is unavailable right now. Try again in a moment.
           </p>
         </div>
       </div>

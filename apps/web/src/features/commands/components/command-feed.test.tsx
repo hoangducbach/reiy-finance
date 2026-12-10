@@ -241,6 +241,9 @@ describe('CommandFeed', () => {
     act(() => FakeEventSource.latest().refuse());
 
     expect(screen.getByRole('alert').textContent).toContain('The feed could not start.');
+    // Neutral copy: the client cannot tell a server outage from a bad request.
+    expect(screen.getByRole('alert').textContent).toContain('Live market data is unavailable');
+    expect(screen.getByRole('alert').textContent).not.toMatch(/wallet/i);
     expect(screen.queryAllByTestId('command-skeleton')).toHaveLength(0);
 
     await user.click(screen.getByRole('button', { name: 'Try again' }));
