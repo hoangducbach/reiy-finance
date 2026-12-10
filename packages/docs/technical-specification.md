@@ -210,7 +210,7 @@ what clients see: `GET /api/stream/safety` and the Command Feed.
 
 - One safety hub per server process, shared by every client. On mainnet it reads mints by
   **polling** (`SOLANA_SAFETY_TRANSPORT=poll`, the default): one shared timer reads every watched
-  mint with `getMultipleAccountsInfo` (at most 100 mints per request) every
+  mint with `getMultipleAccountsInfo` (at most 100 mints per request, or the smaller cap an RPC plan reports, such as 5 on QuickNode's free plan) every
   `SOLANA_SAFETY_POLL_MS` (default 10000, minimum 2000), and pushes a `safety` event only when a
   report changes. A new mint is read within about 50 ms (mints arriving together share one read;
   reads start at least 1 s apart). Multiplier window boundaries flip `canTrade` on time from a

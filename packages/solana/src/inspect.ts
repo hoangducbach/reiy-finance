@@ -54,7 +54,8 @@ export async function inspectRwaMintSafety(
 
 /**
  * Reads many mints with `getMultipleAccountsInfo` ('confirmed', at most
- * {@link MAX_ACCOUNTS_PER_REQUEST} per request, one request at a time) and reports each like
+ * {@link MAX_ACCOUNTS_PER_REQUEST} per request, or fewer when the RPC plan reports a smaller cap,
+ * one request at a time) and reports each like
  * {@link inspectRwaMintSafety}. One request per 100 mints instead of one per mint keeps a
  * watchlist refresh within RPC rate limits. Never rejects: each mint gets its own result.
  *
@@ -77,8 +78,10 @@ export async function inspectRwaMintSafetyMany(
     }
   }
 
-  for (let start = 0; start < valid.length; start += MAX_ACCOUNTS_PER_REQUEST) {
-    const chunk = valid.slice(start, start + MAX_ACCOUNTS_PER_REQUEST);
+  let start = 0;
+  while (start < valid.length) {
+    const size = batchLimits.get(connection) ?? MAX_ACCOUNTS_PER_REQUEST;
+    const chunk = valid.slice(start, start + size);
     let accounts: (AccountInfo<Buffer> | null)[];
     try {
       accounts = await connection.getMultipleAccountsInfo(
@@ -89,6 +92,13 @@ export async function inspectRwaMintSafetyMany(
         throw new Error(`expected ${chunk.length} accounts, got ${accounts.length}`);
       }
     } catch (err) {
+      const limit = reportedBatchLimit(err);
+      if (limit !== null && limit < chunk.length) {
+        // The plan caps the batch (QuickNode's free plan allows 5): remember it, retry smaller.
+        batchLimits.set(connection, limit);
+        continue;
+      }
+      start += chunk.length;
       const detail = err instanceof Error ? err.message : String(err);
       const error = new UpstreamError(
         'solana-rpc',
@@ -99,6 +109,7 @@ export async function inspectRwaMintSafetyMany(
       for (const { mint } of chunk) results.set(mint, { ok: false, error });
       continue;
     }
+    start += chunk.length;
     for (const [index, { mint }] of chunk.entries()) {
       try {
         results.set(mint, {
@@ -111,6 +122,21 @@ export async function inspectRwaMintSafetyMany(
     }
   }
   return results;
+}
+
+/** Batch caps learned from RPC errors, per connection (one provider plan per connection). */
+const batchLimits = new WeakMap<MultipleMintAccountReader, number>();
+
+/**
+ * The account limit an RPC error reports, if any. QuickNode answers HTTP 413 with
+ * `-32615 "getMultipleAccounts is limited to a 5 range"` on plans with a small cap.
+ */
+function reportedBatchLimit(error: unknown): number | null {
+  const message = error instanceof Error ? error.message : String(error);
+  const match = /limited to an? (\d+) range/i.exec(message);
+  if (!match?.[1]) return null;
+  const limit = Number(match[1]);
+  return Number.isInteger(limit) && limit >= 1 ? limit : null;
 }
 
 function evaluateAccount(

@@ -194,6 +194,28 @@ describe('inspectRwaMintSafetyMany', () => {
     expect([...results.values()].every((r) => r.ok && r.report.canTrade)).toBe(true);
   });
 
+  // Regression: QuickNode's free plan answers 413 -32615 "getMultipleAccounts is limited to a 5
+  // range" for larger batches; production then had no safety report for any token.
+  it('shrinks the batch to the limit an RPC plan reports and remembers it', async () => {
+    const mints = Array.from({ length: 12 }, (_, i) => keyAt(i));
+    const limitError = new Error(
+      '413 Request Entity Too Large: {"jsonrpc":"2.0","error":{"code":-32615,"message":"getMultipleAccounts is limited to a 5 range, upgrade from discover plan"}}',
+    );
+    const { connection, getMultipleAccountsInfo } = fakeBatchConnection(async (keys) => {
+      if (keys.length > 5) throw limitError;
+      return keys.map(legacy);
+    });
+
+    const first = await inspectRwaMintSafetyMany(connection, mints);
+    expect([...first.values()].every((r) => r.ok)).toBe(true);
+    expect(getMultipleAccountsInfo.mock.calls.map(([keys]) => keys.length)).toEqual([12, 5, 5, 2]);
+
+    getMultipleAccountsInfo.mockClear();
+    const second = await inspectRwaMintSafetyMany(connection, mints);
+    expect([...second.values()].every((r) => r.ok)).toBe(true);
+    expect(getMultipleAccountsInfo.mock.calls.map(([keys]) => keys.length)).toEqual([5, 5, 2]);
+  });
+
   it('gives the same reports as the single-mint read', async () => {
     const data = encodeMintAccountData({
       decimals: 8,
