@@ -4,10 +4,11 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { TriangleAlert } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
+import { GlassControl } from '@/components/glass';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import { checkUsdcAmount, GASLESS_WARNING } from '../amount';
+import { checkUsdcAmount, GASLESS_WARNING, QUICK_AMOUNTS_USDC } from '../amount';
 import { amountFormSchema, type AmountFormInput, type AmountFormOutput } from '../schemas';
 
 export interface AmountFormProps {
@@ -84,7 +85,63 @@ export function AmountForm({
           )}
         </div>
       </Field>
+      <QuickAmounts
+        current={amount ?? ''}
+        disabled={readOnly}
+        onPick={(value) =>
+          // Same path as typing: the resolver re-validates, so an old error clears at once.
+          form.setValue('amount', value, {
+            shouldValidate: true,
+            shouldDirty: true,
+            shouldTouch: true,
+          })
+        }
+      />
       {children}
     </form>
+  );
+}
+
+/**
+ * $10 / $20 / $50 / $100 in one liquid-glass segmented control. Each chip writes its amount into
+ * the field as a decimal string; the chip matching the field is pressed (`aria-pressed`), shown by
+ * a lit fill and white text, not by color alone.
+ */
+function QuickAmounts({
+  current,
+  disabled,
+  onPick,
+}: {
+  current: string;
+  disabled: boolean;
+  onPick: (value: string) => void;
+}) {
+  return (
+    <GlassControl focusRing={false} className="w-full">
+      <div role="group" aria-label="Quick amounts" className="grid grid-cols-4 gap-1 p-1">
+        {QUICK_AMOUNTS_USDC.map((value) => {
+          const pressed = current.trim() === value;
+          return (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={pressed}
+              disabled={disabled}
+              onClick={() => onPick(value)}
+              className={cn(
+                'h-11 min-w-11 cursor-pointer rounded-full text-sm font-medium tabular-nums transition-colors duration-150',
+                'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+                'disabled:cursor-not-allowed',
+                pressed
+                  ? 'bg-foreground/14 text-foreground shadow-[inset_0_1px_0_color-mix(in_oklab,var(--foreground)_28%,transparent)]'
+                  : 'text-muted-foreground hover:bg-foreground/6 hover:text-foreground',
+              )}
+            >
+              ${value}
+            </button>
+          );
+        })}
+      </div>
+    </GlassControl>
   );
 }

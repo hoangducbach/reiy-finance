@@ -101,6 +101,13 @@ Boundaries:
 - Toasts: mount `<Toaster />` from `@/components/ui/sonner` once in the root layout; use
   `toast.success` / `toast.error`, never bare `toast()` for outcomes.
 - Tooltips need `<TooltipProvider>` once near the root.
+- Trading surfaces (asset sheet, trade dialog; `design-system.md` §7.1): `TradeBackdrop`
+  (`src/components/trade-backdrop.tsx`, the lit pure-dark backdrop; `rays` for Magic UI light
+  rays) as the first child of an isolated surface; `GlassControl` (`src/components/glass.tsx`)
+  wraps a control in Aceternity `LiquidGlass` with token fallbacks and the focus outline (`tone`
+  `clear` or `bright`); `FROSTED_PANEL` and `TRANSLUCENT_PANEL` are the card classes. Liquid glass
+  only on controls. Tests that render glass call `stubLiquidGlass()` from
+  `src/components/test-glass.ts` (jsdom has no `ResizeObserver` or backdrop filters).
 - Logos: `AssetLogo` (`src/components/asset-logo.tsx`, built on `Avatar`) renders a stock logo
   with an optional issuer badge and a ticker-letter fallback; it is decorative unless given a
   `label`. In features use `AssetTokenLogo` (`features/assets/components`), which looks up the
@@ -403,8 +410,10 @@ signing → executing → done`, with `expired` (new quote), `stale` (`COMMAND_S
      - `components`: `TradeDialog` (one dialog for every state; buttons disabled with spinners
        while requests run), `TradeConfirmation` (pay / get from decimal strings, explanation,
        alternatives with skip reasons, `0 SOL Gasless`, fee, route, countdown, safety lines),
-       `AmountForm`, `SheetTradePanel` (read-only preview with "Wallet not configured" when
-       Privy is not set up; "Trading blocked" while the guard blocks the token).
+       `AmountForm` (with the $10 / $20 / $50 / $100 quick amounts, `QUICK_AMOUNTS_USDC`),
+       `SheetTradePanel` (read-only preview with "Wallet not configured" when
+       Privy is not set up; "Trading blocked" while the guard blocks the token),
+       `TokenCoinSlot` (the coin with its pool of light; `glint` lights the success state).
 8. Landing with the 3D chrome hero. Partly done: the hero on `/` (chrome wordmark, atmosphere)
    and `TokenCoin` for the trade confirmation and success states (to be wired in
    `features/trade`).

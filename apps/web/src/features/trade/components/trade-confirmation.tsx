@@ -1,6 +1,7 @@
 'use client';
 
 import { Fuel, Info, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { FROSTED_PANEL, GlassControl } from '@/components/glass';
 import { AssetTokenLogo } from '@/features/assets/components/asset-token-logo';
 import { describeSafety, type SafetyTone } from '@/features/assets/safety-text';
 import { useNow } from '@/hooks/use-now';
@@ -51,12 +52,17 @@ export function TradeConfirmation({
 
   return (
     <div className={cn('flex flex-col gap-5', expired && 'opacity-60')}>
-      <div className="relative overflow-hidden rounded-2xl border border-border-strong bg-linear-to-b from-secondary to-card shadow-2xl shadow-black">
+      <div
+        className={cn(
+          'relative isolate overflow-hidden rounded-2xl shadow-2xl shadow-black/60',
+          FROSTED_PANEL,
+        )}
+      >
         <TokenCoinSlot
           symbol={chosen.symbol}
           imageUrl={assetImage}
           interactive
-          className="mx-auto mt-4"
+          className="mx-auto mt-6 mb-2"
         />
         <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-3 p-4 pt-2">
           <dt className="text-sm text-muted-foreground">
@@ -104,9 +110,11 @@ export function TradeConfirmation({
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 font-mono text-xs text-muted-foreground tabular-nums">
         {quote.gasless ? (
-          <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-positive/25 bg-positive/12 px-2.5 tracking-[0.08em] text-positive uppercase">
-            <Fuel aria-hidden="true" className="size-3.5" />0 SOL Gasless
-          </span>
+          <GlassControl className="ring-1 ring-positive/25 ring-inset">
+            <span className="inline-flex h-7 items-center gap-1.5 px-3 tracking-[0.08em] text-positive uppercase">
+              <Fuel aria-hidden="true" className="size-3.5" />0 SOL Gasless
+            </span>
+          </GlassControl>
         ) : (
           <span>Network fee paid in SOL</span>
         )}
@@ -115,10 +123,7 @@ export function TradeConfirmation({
         {expiresAtMs !== null ? <Countdown expiresAtMs={expiresAtMs} expired={expired} /> : null}
       </div>
 
-      <ul
-        aria-label="Safety"
-        className="flex flex-col gap-2 rounded-xl border border-border bg-card/60 p-4"
-      >
+      <ul aria-label="Safety" className={cn('flex flex-col gap-2 rounded-xl p-4', FROSTED_PANEL)}>
         {describeSafety(quote.safety).map((line) => {
           const Icon = TONE_ICON[line.tone];
           return (

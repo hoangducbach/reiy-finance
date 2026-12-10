@@ -1,6 +1,7 @@
 'use client';
 
 import { Info, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { FROSTED_PANEL } from '@/components/glass';
 import { Skeleton } from '@/components/ui/skeleton';
 import { isBffError } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -36,10 +37,7 @@ export function SafetySummary({
 
       {safety.data ? (
         // Polite: reports change rarely (pause, multiplier window), and each change matters.
-        <ul
-          aria-live="polite"
-          className="flex flex-col gap-3 rounded-xl border border-border bg-linear-to-b from-card to-background p-4"
-        >
+        <ul aria-live="polite" className={cn('flex flex-col gap-3 rounded-xl p-4', FROSTED_PANEL)}>
           {describeSafety(safety.data).map((line) => {
             const Icon = TONE_ICON[line.tone];
             return (
@@ -64,10 +62,7 @@ export function SafetySummary({
             : 'The safety check is unavailable right now. Do not trade until it loads.'}
         </p>
       ) : (
-        <div
-          aria-busy="true"
-          className="flex flex-col gap-3 rounded-xl border border-border bg-linear-to-b from-card to-background p-4"
-        >
+        <div aria-busy="true" className={cn('flex flex-col gap-3 rounded-xl p-4', FROSTED_PANEL)}>
           <span className="sr-only">Checking the token…</span>
           <Skeleton className="h-4 w-40 bg-secondary motion-reduce:animate-none" />
           <Skeleton className="h-4 w-full bg-secondary motion-reduce:animate-none" />

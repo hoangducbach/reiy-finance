@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stubLiquidGlass } from '@/components/test-glass';
 import { stubImageLoading } from '@/components/test-images';
 import { makeCommand } from '@/features/commands/testing';
 import { UNAVAILABLE_WALLET_SESSION, WalletSessionContext } from '@/features/wallet/wallet-session';
@@ -185,6 +186,7 @@ beforeEach(() => {
   toast.success.mockReset();
   toast.error.mockReset();
   vi.stubGlobal('IntersectionObserver', NoopIntersectionObserver);
+  stubLiquidGlass();
 });
 
 afterEach(() => {
@@ -293,6 +295,40 @@ describe('TradeDialog', () => {
     expect(screen.getByRole('link', { name: /on Solscan/ }).getAttribute('href')).toBe(
       'https://solscan.io/tx/SiG1111111111111111111111111111',
     );
+  });
+
+  it('lights the dialog with decorative layers and puts the order action in glass', async () => {
+    const user = userEvent.setup();
+    stubFetch({
+      '/api/commands/prepare': { status: 200, body: { data: prepared() } },
+      '/api/swap/execute': {
+        status: 200,
+        body: { data: { status: 'Success', signature: 'SiG1111111111111111111111111111' } },
+      },
+    });
+    renderFlow(signedIn());
+
+    start({ kind: 'command', command: buyCommand });
+    const backdrop = dialog().querySelector('[data-slot="trade-backdrop"]')!;
+    expect(backdrop.getAttribute('aria-hidden')).toBe('true');
+    expect(backdrop.className).toContain('pointer-events-none');
+
+    // Quick amounts on the amount step feed the same validated field.
+    const quick = within(dialog()).getByRole('group', { name: 'Quick amounts' });
+    await user.click(within(quick).getByRole('button', { name: '$50' }));
+    expect((screen.getByLabelText('Amount') as HTMLInputElement).value).toBe('50');
+    await user.click(screen.getByRole('button', { name: 'Review order' }));
+
+    const confirm = await screen.findByRole('button', { name: 'Confirm and sign' });
+    const glass = confirm.closest<HTMLElement>('[data-slot="glass-control"]')!;
+    expect(glass.dataset.tone).toBe('bright');
+    expect(glass.className).toContain('has-focus-visible:outline-2');
+    expect(screen.getByText('0 SOL Gasless').closest('[data-slot="glass-control"]')).not.toBeNull();
+
+    await user.click(confirm);
+    expect(await screen.findByRole('heading', { name: 'Order filled' })).toBeTruthy();
+    const glint = dialog().querySelector('[data-slot="token-coin-glint"]')!;
+    expect(glint.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('validates the amount like the BFF and warns under $10', async () => {

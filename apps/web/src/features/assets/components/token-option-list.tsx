@@ -4,6 +4,7 @@ import { Check } from 'lucide-react';
 import { useReducedMotion } from 'motion/react';
 import type { ReactNode } from 'react';
 import { Premium } from '@/components/premium';
+import { TRANSLUCENT_PANEL } from '@/components/glass';
 import { CardBody, CardContainer, CardItem } from '@/components/ui/3d-card';
 import { formatCompactUsd } from '@/features/market/format';
 import { useMediaQuery } from '@/hooks/use-media-query';
@@ -53,9 +54,10 @@ export function TokenOptionList({
             className={cn(
               'flex min-h-11 w-full cursor-pointer flex-col gap-2 rounded-xl border px-4 py-3 text-left transition-colors duration-150',
               'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+              TRANSLUCENT_PANEL,
               selected
-                ? 'border-border-strong bg-linear-to-br from-secondary to-card shadow-xl ring-1 shadow-black ring-foreground/10'
-                : 'border-border bg-card hover:border-border-strong hover:bg-popover',
+                ? 'border-foreground/20 bg-linear-to-br from-foreground/10 via-card/70 to-card/60 shadow-xl ring-1 shadow-black/60 ring-foreground/10'
+                : 'hover:border-foreground/16 hover:bg-popover/70',
             )}
           >
             <Layer as3d={tilt} depth={lift ? 28 : 0}>

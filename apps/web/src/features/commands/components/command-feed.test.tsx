@@ -7,6 +7,7 @@ import { MotionGlobalConfig } from 'motion/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as MotionModule from 'motion/react';
+import { stubLiquidGlass } from '@/components/test-glass';
 import { stubImageLoading } from '@/components/test-images';
 import { UNAVAILABLE_WALLET_SESSION, WalletSessionContext } from '@/features/wallet/wallet-session';
 import { makeCommand } from '../testing';
@@ -130,6 +131,7 @@ beforeEach(() => {
   router.push.mockClear();
   motionPrefs.reduced = false;
   vi.stubGlobal('IntersectionObserver', NoopIntersectionObserver);
+  stubLiquidGlass();
 });
 
 afterEach(() => {

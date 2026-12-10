@@ -195,12 +195,60 @@ Built with shadcn/ui (Radix primitives), styled only through the tokens above.
 | Asset logo     | `AssetLogo` (shadcn `Avatar`): round stock logo, optional issuer logo badge in the bottom-right corner, ticker letters as fallback. `alt=""` (decorative) wherever the name is in adjacent text; fixed width/height, lazy loading |
 | Badge          | Pill, 10–16% tinted background. Variants: issuer (neutral), `Gasless` (positive), `Paused` / `Multiplier window` (warning), `Loan participation` (warning), `Permanent delegate` (neutral with info icon)                         |
 | Table/screener | Sticky header, tabular numbers, right-aligned numbers, row hover `--surface-2`, virtualized past 100 rows                                                                                                                         |
-| Trade panel    | Buy/Sell segmented control, amount input with max button, quote summary, safety status line, one primary button                                                                                                                   |
+| Trade panel    | Buy/Sell segmented control, amount input with max button and quick amounts ($10–$100, §7.1), quote summary, safety status line, one primary button                                                                                |
 | Toasts         | `sonner` with semantic variants (`toast.success`, `toast.error`); include the transaction signature link on success                                                                                                               |
 | Dialogs/sheets | Wallet connect, order review. Focus trapped, Escape closes                                                                                                                                                                        |
 | Attribution    | Every block that shows CoinGecko `/onchain/*` data shows the GeckoTerminal logo and "Powered by CoinGecko API"                                                                                                                    |
 
 Icons: Lucide only (installed by shadcn). No emoji as icons.
+
+### 7.1 Trading surfaces
+
+The asset sheet and the trade dialog are lit, not flat: the pure dark `--background` (blue-black,
+never the grey `--popover`) with shaped light on it, like a product shot. The landing stays flat
+black with its top glow. Code: `TradeBackdrop` (`components/trade-backdrop.tsx`), `GlassControl`
+and `FROSTED_PANEL` (`components/glass.tsx`), the coin light in `TokenCoinSlot`.
+
+Backdrop recipe (all layers `aria-hidden`, no pointer events, at `-z-10` in an isolated surface):
+
+| Layer         | Shape                                                                                          |
+| ------------- | ---------------------------------------------------------------------------------------------- |
+| Key light     | Off-axis radial ellipse `85% 55% at 0% 0%`, `--glow` 18% fading to 5% then clear               |
+| Sweep         | `conic-gradient` from the top-right corner: two thin beams of `--glow` (9%, 6%), masked out    |
+| Counter light | Radial ellipse `70% 40% at 100% 100%`, `--glow` 10%                                            |
+| Horizon arc   | The rim of an ellipse wider than the surface, low down: a 4% band of `--foreground` at 7%      |
+| Light rays    | Magic UI `LightRays` (5 rays, 50% opacity, `--glow` 28%); dialog only, off with reduced motion |
+| Coin pool     | `closest-side` ellipse behind the coin: `--foreground` 14% into `--glow` 7%                    |
+| Success glint | A lit floor ellipse under the coin and a four-point specular star that fades in once           |
+
+Steel and cold white only; logos stay the only full color. Everything is static except the rays
+and the glint's one fade (opacity and scale), both skipped under `prefers-reduced-motion`.
+
+Liquid glass (Aceternity `LiquidGlass` through `GlassControl`) is for controls only, at most a few
+per view: the amount step's quick amounts ($10 / $20 / $50 / $100, one segmented pill), the order
+step's primary action ("Confirm and sign", bright glass with dark text; the same glass holds "Get a
+new quote" and the busy states so it never jumps) and the "0 SOL Gasless" pill. Cards are frosted,
+not liquid: `FROSTED_PANEL` (55% `--card`, `backdrop-blur-xl`, a 10% `--foreground` hairline on
+top). Token rows keep the 3D tilt and use the unblurred `TRANSLUCENT_PANEL`, because
+`backdrop-filter` would flatten their 3D layers; Aceternity's glare card is not used (fixed size,
+rainbow foil).
+
+Glass modes: Chromium refracts through an SVG `backdrop-filter`; Safari and Firefox get frosted
+glass (`blur(20px)`) on a token fill; `prefers-reduced-transparency` gets a solid token fill
+(`--secondary`, or `--primary` for the bright action). The glass draws the 2px focus outline around
+the control inside, or each quick amount draws an inset one. Every glass control is ≥ 44px tall.
+
+Contrast, measured from Chromium screenshots (worst background pixel behind the glyphs, text
+hidden) at 1440 and 390px, refracting, frosted and reduced-transparency:
+
+| Text                                       | Worst ratio |
+| ------------------------------------------ | ----------- |
+| Muted labels, hints, notes on the backdrop | 5.0:1       |
+| Muted text in frosted cards (by the coin)  | 6.5:1       |
+| Quick amount, muted, on glass              | 5.2:1       |
+| Quick amount, pressed, white on glass      | 9.5:1       |
+| "0 SOL Gasless", positive on glass         | 8.0:1       |
+| "Confirm and sign", dark on bright glass   | 12.8:1      |
 
 ## 8. Charts
 
@@ -228,7 +276,8 @@ Icons: Lucide only (installed by shadcn). No emoji as icons.
 ## 10. Anti-patterns
 
 - Light backgrounds or white page sections.
-- Brand-colored buttons, gradients across large areas, neon everywhere.
+- Brand-colored buttons, colored gradients across large areas (the steel light of §7.1 is
+  the one exception), neon everywhere.
 - Color as the only signal for direction or status.
 - Hiding security information: always show safety status, permanent delegate, issuer and
   "not available to US persons" where relevant (from the skill: "no security indicators" is an

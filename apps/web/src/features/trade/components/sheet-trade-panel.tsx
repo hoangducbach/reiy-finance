@@ -1,7 +1,9 @@
 'use client';
 
+import { FROSTED_PANEL } from '@/components/glass';
 import { Button } from '@/components/ui/button';
 import { useWalletSession } from '@/features/wallet/wallet-session';
+import { cn } from '@/lib/utils';
 import { DEFAULT_BUY_USDC } from '../amount';
 import { isTradableAsset, tradeToken, type TradeRequest } from '../api';
 import { AmountForm } from './amount-form';
@@ -33,7 +35,10 @@ export function SheetTradePanel({ request, blocked, safetyReady, onReview }: She
   return (
     <section
       aria-labelledby="asset-trade-heading"
-      className="flex flex-col gap-4 rounded-2xl border border-border-strong bg-linear-to-b from-secondary to-card p-5 shadow-2xl shadow-black"
+      className={cn(
+        'flex flex-col gap-4 rounded-2xl p-5 shadow-2xl shadow-black/60',
+        FROSTED_PANEL,
+      )}
     >
       <h3 id="asset-trade-heading" className="text-base font-medium text-foreground">
         Buy{symbol ? <span className="text-muted-foreground"> · {symbol}</span> : null}
@@ -88,7 +93,7 @@ export function SheetTradePanel({ request, blocked, safetyReady, onReview }: She
 
 function Unavailable({ label, note }: { label: string; note: string }) {
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-dashed border-border-strong bg-background/40 p-4">
+    <div className="flex flex-col gap-3 rounded-xl border border-dashed border-foreground/15 bg-background/40 p-4">
       <Button disabled className="h-11 w-full" aria-describedby="asset-trade-note">
         {label}
       </Button>

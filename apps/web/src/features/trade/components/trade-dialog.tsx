@@ -2,7 +2,9 @@
 
 import { CircleCheck, LoaderCircle, TriangleAlert, XIcon } from 'lucide-react';
 import { useRef, type ReactNode } from 'react';
+import { FROSTED_PANEL, GlassControl } from '@/components/glass';
 import { SectionLabel } from '@/components/section-label';
+import { TradeBackdrop } from '@/components/trade-backdrop';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -15,6 +17,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { AssetTokenLogo } from '@/features/assets/components/asset-token-logo';
 import { formatTokenAmount } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import { tradeAssetImage, tradeAssetName, tradeSide, tradeToken } from '../api';
 import type { TradeErrorView } from '../errors';
 import { isBusy, type TradeState } from '../machine';
@@ -30,6 +33,14 @@ import { TradeConfirmation } from './trade-confirmation';
  */
 const ACTION_BUTTON =
   'h-11 min-w-11 cursor-pointer px-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring data-[variant=default]:shadow-lg data-[variant=default]:shadow-foreground/10';
+
+/**
+ * The order step's primary action inside bright liquid glass (design-system.md §7, "Trading
+ * surfaces"): transparent so the glass shows, dark text, and no ring of its own because the glass
+ * draws the focus outline around it.
+ */
+const GLASS_ACTION_BUTTON =
+  'h-11 w-full min-w-11 cursor-pointer rounded-full bg-transparent px-6 text-primary-foreground hover:bg-background/8 focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none disabled:opacity-60';
 
 /**
  * The order review (design-system.md §7, "Dialogs/sheets"): amount, confirmation, signing and
@@ -49,25 +60,28 @@ export function TradeDialog({ flow }: { flow: TradeFlow }) {
     <Dialog open={open} onOpenChange={(next) => !next && flow.close()}>
       <DialogContent
         showCloseButton={false}
-        // Glass: 95% popover keeps muted text ≥ 4.5:1 over anything behind it, even a white button.
-        className="max-h-[92dvh] gap-6 overflow-y-auto rounded-2xl border border-border-strong bg-popover bg-linear-to-b from-foreground/2 via-transparent to-transparent p-6 font-sans shadow-2xl ring-0 shadow-black supports-backdrop-filter:bg-popover/95 supports-backdrop-filter:backdrop-blur-2xl sm:max-w-md"
+        // Opaque pure dark lit by TradeBackdrop; the body scrolls inside so the light stays put.
+        className="isolate gap-0 overflow-hidden rounded-3xl border border-foreground/12 bg-background p-0 font-sans shadow-2xl ring-0 shadow-black sm:max-w-md"
         // While the wallet signs or the trade is in flight, nothing may close the dialog.
         onEscapeKeyDown={(event) => busy && event.preventDefault()}
         onInteractOutside={(event) => busy && event.preventDefault()}
       >
+        <TradeBackdrop rays />
         {!busy ? (
           <DialogClose asChild>
             <Button
               variant="ghost"
               size="icon"
-              className="absolute top-3 right-3 size-11 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="absolute top-3 right-3 z-10 size-11 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <XIcon aria-hidden="true" />
               <span className="sr-only">Close</span>
             </Button>
           </DialogClose>
         ) : null}
-        {view ? <TradeDialogBody state={view} flow={flow} /> : null}
+        <div className="flex max-h-[92dvh] flex-col gap-6 overflow-y-auto p-6">
+          {view ? <TradeDialogBody state={view} flow={flow} /> : null}
+        </div>
       </DialogContent>
     </Dialog>
   );
@@ -130,7 +144,7 @@ function TradeDialogBody({
             description="Checking prices and token safety…"
           />
           <div aria-busy="true" className="flex flex-col gap-3">
-            <div className="flex flex-col items-center gap-4 rounded-2xl border border-border bg-linear-to-b from-secondary to-card p-4">
+            <div className={cn('flex flex-col items-center gap-4 rounded-2xl p-4', FROSTED_PANEL)}>
               <Skeleton className="size-16 rounded-full bg-border motion-reduce:animate-none" />
               <Skeleton className="h-4 w-full bg-border motion-reduce:animate-none" />
               <Skeleton className="h-7 w-2/3 self-end bg-border motion-reduce:animate-none" />
@@ -194,20 +208,23 @@ function TradeDialogBody({
                 </Button>
               )
             ) : null}
-            {state.status === 'confirming' ? (
-              <Button className={ACTION_BUTTON} onClick={flow.sign}>
-                Confirm and sign
-              </Button>
-            ) : state.status === 'expired' ? (
-              <Button className={ACTION_BUTTON} onClick={flow.refresh}>
-                Get a new quote
-              </Button>
-            ) : (
-              <Button disabled className={ACTION_BUTTON} aria-busy="true">
-                <Spinner />
-                {state.status === 'signing' ? 'Waiting for your wallet…' : 'Sending…'}
-              </Button>
-            )}
+            {/* One glass element across confirm, sign and send, so the action never jumps. */}
+            <GlassControl tone="bright" className="w-full sm:w-auto">
+              {state.status === 'confirming' ? (
+                <Button className={GLASS_ACTION_BUTTON} onClick={flow.sign}>
+                  Confirm and sign
+                </Button>
+              ) : state.status === 'expired' ? (
+                <Button className={GLASS_ACTION_BUTTON} onClick={flow.refresh}>
+                  Get a new quote
+                </Button>
+              ) : (
+                <Button disabled className={GLASS_ACTION_BUTTON} aria-busy="true">
+                  <Spinner />
+                  {state.status === 'signing' ? 'Waiting for your wallet…' : 'Sending…'}
+                </Button>
+              )}
+            </GlassControl>
           </Footer>
         </>
       );
@@ -217,7 +234,13 @@ function TradeDialogBody({
       return (
         <>
           <div className="flex flex-col items-center gap-3">
-            <TokenCoinSlot symbol={state.quote.chosen.symbol} imageUrl={assetImage} spinOnMount />
+            <TokenCoinSlot
+              symbol={state.quote.chosen.symbol}
+              imageUrl={assetImage}
+              spinOnMount
+              glint
+              className="my-4"
+            />
             <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-positive/25 bg-positive/12 px-2.5 font-mono text-[11px] tracking-[0.12em] text-positive uppercase">
               <CircleCheck aria-hidden="true" className="size-3.5" />
               Confirmed on Solana
@@ -248,7 +271,7 @@ function TradeDialogBody({
         <>
           <Header label={label} title={error.title} description={error.message} />
           {state.status === 'stale' && error.current ? (
-            <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-linear-to-b from-secondary to-card p-4">
+            <div className={cn('flex flex-col gap-1.5 rounded-xl p-4', FROSTED_PANEL)}>
               <p className="font-mono text-xs tracking-[0.16em] text-muted-foreground uppercase">
                 Now
               </p>

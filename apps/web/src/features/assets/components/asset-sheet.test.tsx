@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as MotionModule from 'motion/react';
+import { stubLiquidGlass } from '@/components/test-glass';
 import { stubImageLoading } from '@/components/test-images';
 import { makeCommand } from '@/features/commands/testing';
 import type { WalletSession } from '@/features/wallet/types';
@@ -171,6 +172,7 @@ beforeEach(() => {
   motionPrefs.reduced = false;
   FakeEventSource.instances = [];
   vi.stubGlobal('EventSource', FakeEventSource);
+  stubLiquidGlass();
 });
 
 afterEach(() => {
@@ -350,6 +352,31 @@ describe('AssetSheet', () => {
     expect(amount.readOnly).toBe(true);
     expect(screen.getByText(/this is a preview/)).toBeTruthy();
     expect(onTrade).not.toHaveBeenCalled();
+  });
+
+  it('lights the sheet with a static, decorative backdrop', async () => {
+    stubFetch(defaultRoutes);
+    renderSheet();
+    await screen.findByRole('heading', { name: 'S&P 500 ETF' });
+    const sheet = screen.getByRole('dialog');
+    const backdrop = sheet.querySelector('[data-slot="trade-backdrop"]')!;
+    expect(backdrop.getAttribute('aria-hidden')).toBe('true');
+    expect(backdrop.className).toContain('pointer-events-none');
+    // Rays stay in the trade dialog; the sheet's long read keeps still light.
+    expect(sheet.querySelector('[data-slot="trade-backdrop-rays"]')).toBeNull();
+  });
+
+  it('keeps the quick amounts read-only in the preview', async () => {
+    stubFetch(defaultRoutes);
+    renderSheet();
+    await screen.findByRole('button', { name: 'Wallet not configured' });
+    const quick = screen.getByRole('group', { name: 'Quick amounts' });
+    for (const chip of within(quick).getAllByRole('button')) {
+      expect((chip as HTMLButtonElement).disabled).toBe(true);
+    }
+    expect(within(quick).getByRole('button', { name: '$20' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
   });
 
   it('reviews a buy of the command token through the command', async () => {

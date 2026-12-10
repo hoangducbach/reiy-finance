@@ -4,7 +4,9 @@ import type { Command } from '@reiy/core';
 import { XIcon } from 'lucide-react';
 import { useMemo } from 'react';
 import { CoinGeckoAttribution } from '@/components/coingecko-attribution';
+import { FROSTED_PANEL } from '@/components/glass';
 import { SectionLabel } from '@/components/section-label';
+import { TradeBackdrop } from '@/components/trade-backdrop';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
@@ -66,12 +68,13 @@ export function AssetSheet({
         side={isDesktop ? 'right' : 'bottom'}
         // The stock close button is 28 px; ours below meets the 44 px touch target.
         showCloseButton={false}
-        // Glass: 95% popover keeps muted text ≥ 4.5:1 over anything behind it, even a white button.
+        // Opaque pure dark lit by TradeBackdrop (design-system.md §7, "Trading surfaces").
         className={cn(
-          'gap-0 border-border-strong bg-popover p-0 font-sans shadow-2xl shadow-black supports-backdrop-filter:bg-popover/95 supports-backdrop-filter:backdrop-blur-2xl',
+          'isolate gap-0 overflow-hidden border-foreground/12 bg-background p-0 font-sans shadow-2xl shadow-black',
           isDesktop ? 'w-full data-[side=right]:sm:max-w-lg' : 'max-h-[92dvh] rounded-t-2xl',
         )}
       >
+        <TradeBackdrop />
         <SheetClose asChild>
           <Button
             variant="ghost"
@@ -147,7 +150,7 @@ function AssetSheetBody({
 
   return (
     <>
-      <SheetHeader className="gap-3 rounded-t-[inherit] border-b border-border bg-linear-to-b from-foreground/2 to-transparent px-6 pt-6 pb-5 pr-16">
+      <SheetHeader className="gap-3 rounded-t-[inherit] border-b border-foreground/8 px-6 pt-6 pb-5 pr-16">
         <SectionLabel>{ticker ? `${ticker} · US stock` : 'US stock'}</SectionLabel>
         <div className="flex items-center gap-4">
           {/* Decorative: the title next to it names the asset. */}
@@ -202,7 +205,10 @@ function AssetSheetBody({
               {[0, 1].map((index) => (
                 <div
                   key={index}
-                  className="flex h-[76px] flex-col justify-center gap-3 rounded-xl border border-border bg-linear-to-b from-card to-background px-4"
+                  className={cn(
+                    'flex h-[76px] flex-col justify-center gap-3 rounded-xl px-4',
+                    FROSTED_PANEL,
+                  )}
                 >
                   <div className="flex justify-between gap-3">
                     <Skeleton className="h-4 w-28 bg-secondary motion-reduce:animate-none" />
@@ -213,7 +219,7 @@ function AssetSheetBody({
               ))}
             </div>
           ) : options.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-border-strong px-4 py-6 text-center text-sm text-muted-foreground">
+            <p className="rounded-xl border border-dashed border-foreground/15 px-4 py-6 text-center text-sm text-muted-foreground">
               This stock has no token on Solana yet.
             </p>
           ) : (

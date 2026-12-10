@@ -12,6 +12,9 @@ export const GASLESS_MIN_USDC = '10';
 /** The prefilled amount when a command suggests none (core `SUGGESTED_BUY_USD`). */
 export const DEFAULT_BUY_USDC = '20';
 
+/** The amount form's quick chips, in USDC (decimal strings, like everything typed in the field). */
+export const QUICK_AMOUNTS_USDC = ['10', '20', '50', '100'] as const;
+
 /** Same bound as the BFF schema: long enough for any real amount. */
 const MAX_AMOUNT_LENGTH = 64;
 
