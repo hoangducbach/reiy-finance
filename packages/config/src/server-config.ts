@@ -2,6 +2,12 @@ import { z } from 'zod';
 
 export type SolanaCluster = 'mainnet-beta' | 'devnet' | 'testnet' | 'localnet';
 export type CoinGeckoKeyType = 'pro' | 'demo';
+/**
+ * How the BFF watches mint safety on mainnet. `poll`: batched `getMultipleAccountsInfo` on a
+ * shared timer, safe on rate-limited plans. `subscribe`: one `accountSubscribe` per mint, for
+ * paid plans with WebSocket headroom.
+ */
+export type SolanaSafetyTransport = 'poll' | 'subscribe';
 
 export interface ServerConfig {
   readonly solana: {
@@ -9,6 +15,13 @@ export interface ServerConfig {
     readonly cluster: SolanaCluster;
     /** RPC WebSocket endpoint (SOLANA_WS_URL). Unset: web3.js derives it from `rpcUrl`. */
     readonly wsUrl?: string;
+    /**
+     * SOLANA_SAFETY_TRANSPORT. `loadServerConfig` always sets it (default `poll`); optional in
+     * the type so hand-built configs stay valid.
+     */
+    readonly safetyTransport?: SolanaSafetyTransport;
+    /** SOLANA_SAFETY_POLL_MS, the `poll` transport's interval. Always set by `loadServerConfig`. */
+    readonly safetyPollMs?: number;
   };
   readonly coingecko: {
     readonly apiKey: string;
@@ -70,6 +83,10 @@ export const COINGECKO_DEFAULT_WS_URL = 'wss://stream.coingecko.com/v1';
 export const JUPITER_DEFAULT_BASE_URL = 'https://api.jup.ag/swap/v2';
 export const FINNHUB_DEFAULT_BASE_URL = 'https://finnhub.io/api/v1';
 export const MARKETSTACK_DEFAULT_BASE_URL = 'https://api.marketstack.com/v2';
+export const SOLANA_SAFETY_TRANSPORT_DEFAULT: SolanaSafetyTransport = 'poll';
+/** 3 reads per 30 s per 100 mints: far below a 15 requests/second free RPC plan. */
+export const SOLANA_SAFETY_POLL_DEFAULT_MS = 10_000;
+export const SOLANA_SAFETY_POLL_MIN_MS = 2_000;
 export const SOLANA_DEVNET_DEFAULT_RPC_URL = 'https://api.devnet.solana.com';
 export const DEMO_ASSET_DEFAULT_PRICE_USD = 99;
 export const DEMO_ASSET_DEFAULT_REFERENCE_USD = 100;
@@ -91,6 +108,12 @@ export class ConfigError extends Error {
 
 const httpUrl = z.url({ protocol: /^https?$/ });
 const wsUrl = z.url({ protocol: /^wss?$/ });
+const safetyTransportSchema = z.enum(['poll', 'subscribe']);
+const safetyPollMsSchema = z
+  .string()
+  .regex(/^\d+$/)
+  .transform(Number)
+  .pipe(z.number().int().min(SOLANA_SAFETY_POLL_MIN_MS));
 const clusterSchema = z.enum(['mainnet-beta', 'devnet', 'testnet', 'localnet']);
 const booleanSchema = z.enum(['true', 'false']);
 const base58PublicKey = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
@@ -160,6 +183,24 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
   const solanaWsUrlRaw = read('SOLANA_WS_URL');
   const solanaWsUrl =
     solanaWsUrlRaw && parse('SOLANA_WS_URL', wsUrl, solanaWsUrlRaw, 'must be a ws(s) URL');
+  const safetyTransportRaw = read('SOLANA_SAFETY_TRANSPORT');
+  const safetyTransport = safetyTransportRaw
+    ? parse(
+        'SOLANA_SAFETY_TRANSPORT',
+        safetyTransportSchema,
+        safetyTransportRaw,
+        `must be one of ${safetyTransportSchema.options.join(', ')}`,
+      )
+    : SOLANA_SAFETY_TRANSPORT_DEFAULT;
+  const safetyPollMsRaw = read('SOLANA_SAFETY_POLL_MS');
+  const safetyPollMs = safetyPollMsRaw
+    ? parse(
+        'SOLANA_SAFETY_POLL_MS',
+        safetyPollMsSchema,
+        safetyPollMsRaw,
+        `must be an integer of at least ${SOLANA_SAFETY_POLL_MIN_MS} (milliseconds)`,
+      )
+    : SOLANA_SAFETY_POLL_DEFAULT_MS;
 
   // CoinGecko: the pro key wins over the demo key.
   const proKey = read('COINGECKO_PRO_API_KEY');
@@ -305,6 +346,8 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
     issues.length > 0 ||
     !rpcUrl ||
     !cluster ||
+    !safetyTransport ||
+    safetyPollMs === undefined ||
     !coingeckoApiKey ||
     !coingeckoBaseUrl ||
     !coingeckoWsUrl ||
@@ -316,7 +359,13 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
   }
 
   const config: ServerConfig = {
-    solana: { rpcUrl, cluster, ...(solanaWsUrl !== undefined && { wsUrl: solanaWsUrl }) },
+    solana: {
+      rpcUrl,
+      cluster,
+      ...(solanaWsUrl !== undefined && { wsUrl: solanaWsUrl }),
+      safetyTransport,
+      safetyPollMs,
+    },
     coingecko: {
       apiKey: coingeckoApiKey,
       keyType,

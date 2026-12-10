@@ -11,6 +11,8 @@ import {
   JUPITER_DEFAULT_BASE_URL,
   MARKETSTACK_DEFAULT_BASE_URL,
   SOLANA_DEVNET_DEFAULT_RPC_URL,
+  SOLANA_SAFETY_POLL_DEFAULT_MS,
+  SOLANA_SAFETY_POLL_MIN_MS,
   loadServerConfig,
 } from './server-config.js';
 
@@ -75,6 +77,8 @@ describe('loadServerConfig', () => {
         rpcUrl: SECRETS.SOLANA_RPC_URL,
         cluster: 'devnet',
         wsUrl: 'wss://rpc.example.com/ws',
+        safetyTransport: 'poll',
+        safetyPollMs: SOLANA_SAFETY_POLL_DEFAULT_MS,
       },
       coingecko: {
         apiKey: SECRETS.COINGECKO_PRO_API_KEY,
@@ -245,6 +249,50 @@ describe('loadServerConfig', () => {
       const error = loadError(validEnv({ SOLANA_WS_URL: value }));
       expect(error.issues.map((issue) => issue.variable)).toEqual(['SOLANA_WS_URL']);
     });
+  });
+
+  describe('solana safety transport', () => {
+    it('defaults to polling every 10 s, safe on rate-limited RPC plans', () => {
+      const config = loadServerConfig(validEnv());
+      expect(config.solana.safetyTransport).toBe('poll');
+      expect(config.solana.safetyPollMs).toBe(10_000);
+      expect(SOLANA_SAFETY_POLL_DEFAULT_MS).toBe(10_000);
+      expect(SOLANA_SAFETY_POLL_MIN_MS).toBe(2_000);
+    });
+
+    it('accepts subscribe and a custom poll interval', () => {
+      const config = loadServerConfig(
+        validEnv({ SOLANA_SAFETY_TRANSPORT: 'subscribe', SOLANA_SAFETY_POLL_MS: '2000' }),
+      );
+      expect(config.solana.safetyTransport).toBe('subscribe');
+      expect(config.solana.safetyPollMs).toBe(2_000);
+    });
+
+    it('treats blank values as unset', () => {
+      const config = loadServerConfig(
+        validEnv({ SOLANA_SAFETY_TRANSPORT: ' ', SOLANA_SAFETY_POLL_MS: '' }),
+      );
+      expect(config.solana.safetyTransport).toBe('poll');
+      expect(config.solana.safetyPollMs).toBe(10_000);
+    });
+
+    it.each(['websocket', 'POLL'])('rejects SOLANA_SAFETY_TRANSPORT=%s', (value) => {
+      const error = loadError(validEnv({ SOLANA_SAFETY_TRANSPORT: value }));
+      expect(error.issues.map((issue) => issue.variable)).toEqual(['SOLANA_SAFETY_TRANSPORT']);
+    });
+
+    it.each(['1999', '0', '-5000', '10s', '2500.5'])(
+      'rejects SOLANA_SAFETY_POLL_MS=%s',
+      (value) => {
+        const error = loadError(validEnv({ SOLANA_SAFETY_POLL_MS: value }));
+        expect(error.issues).toEqual([
+          {
+            variable: 'SOLANA_SAFETY_POLL_MS',
+            problem: 'must be an integer of at least 2000 (milliseconds)',
+          },
+        ]);
+      },
+    );
   });
 
   describe('devnet demo', () => {
@@ -451,6 +499,8 @@ describe('loadServerConfig', () => {
         COINGECKO_BASE_URL: 'secret-bad-cg-url',
         COINGECKO_WS_URL: 'secret-bad-cg-ws-url',
         SOLANA_WS_URL: 'secret-bad-sol-ws-url',
+        SOLANA_SAFETY_TRANSPORT: 'secret-bad-transport',
+        SOLANA_SAFETY_POLL_MS: 'secret-bad-poll-ms',
         JUPITER_BASE_URL: 'secret-bad-jup-url',
         JUPITER_REFERRAL_ACCOUNT: 'secret-bad-account!',
         JUPITER_REFERRAL_FEE_BPS: 'secret-bad-fee',

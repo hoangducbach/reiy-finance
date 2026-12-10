@@ -226,10 +226,18 @@ Live prices and mint safety are pushed to clients over Server-Sent Events. Clien
 `EventSource` and never poll. The BFF holds the upstream connections, one per server process,
 shared by every client and reference-counted per mint.
 
-| Route                                | Events                        | Upstream                                          |
-| ------------------------------------ | ----------------------------- | ------------------------------------------------- |
-| `GET /api/stream/prices?mints=a,b`   | `snapshot`, `price`, `status` | CoinGecko WebSocket `OnchainSimpleTokenPrice`     |
-| `GET /api/stream/safety?mint={MINT}` | `safety`                      | Solana `accountSubscribe` on the mint (confirmed) |
+| Route                                | Events                        | Upstream                                                                                                                    |
+| ------------------------------------ | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/stream/prices?mints=a,b`   | `snapshot`, `price`, `status` | CoinGecko WebSocket `OnchainSimpleTokenPrice`                                                                               |
+| `GET /api/stream/safety?mint={MINT}` | `safety`                      | Solana safety hub (confirmed): one batched `getMultipleAccountsInfo` per poll for every watched mint, or `accountSubscribe` |
+
+- Safety hub (spec §2.3): with `SOLANA_SAFETY_TRANSPORT=poll` (default) it reads every watched
+  mint in one `getMultipleAccountsInfo` per 100 mints every `SOLANA_SAFETY_POLL_MS` (default
+  10000, minimum 2000) and sends a `safety` event only when the report changes, so a change
+  reaches clients within one interval. Multiplier window boundaries are pushed on time. On RPC
+  failures it keeps the last report and backs off up to 60 s. `subscribe` uses one
+  `accountSubscribe` per mint (paid RPC plans; failed subscribes back off). Trade routes never use
+  these reports: they read the mint fresh before building.
 
 - `mints`: 1 to 50 comma-separated base58 addresses, trimmed and deduplicated. `mint`: one base58
   address.
@@ -301,7 +309,8 @@ flips are pushed on time. A report is only pushed when it differs from the previ
   error. Each instance opens its own upstream connection.
 - Proxies must not buffer `text/event-stream` (`X-Accel-Buffering: no` covers nginx).
 - `COINGECKO_WS_URL` (default `wss://stream.coingecko.com/v1`) and `SOLANA_WS_URL` (default:
-  derived from `SOLANA_RPC_URL` by web3.js) override the upstream WebSocket endpoints.
+  derived from `SOLANA_RPC_URL` by web3.js; used only by the `subscribe` safety transport)
+  override the upstream WebSocket endpoints.
 
 ## Commands (Command Feed)
 
@@ -357,8 +366,9 @@ and stopped when the last one leaves):
   because titles name the value "the NYSE close of {date}". With a live feed (Finnhub,
   commercial) or a failed or unknown ticker the asset has no reference, so no buy or off-hours
   commands.
-- Safety: live `accountSubscribe` (shared safety hub) for up to 40 display-eligible tokens
-  (reserve at least $25,000), deepest reserve first; every other token is re-read every 5 minutes.
+- Safety: live from the shared safety hub (one batched read per `SOLANA_SAFETY_POLL_MS` by
+  default) for up to 40 display-eligible tokens (reserve at least $25,000), deepest reserve first;
+  every other token is re-read every 5 minutes.
 - Session: re-classified on every evaluation and at least every minute.
 - Every input change triggers one evaluation after a 250 ms debounce.
 - Wallet feeds: balances and PnL (`networks=solana`, the cached wallet keys that

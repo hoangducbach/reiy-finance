@@ -153,7 +153,7 @@ Shapes were checked through the CoinGecko MCP server and against the live API wi
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | Token-2022 extensions   | Decodes Pausable, Scaled UI Amount (multiplier, new multiplier, effective time), Permanent Delegate and Transfer Hook from the mint account |
 | RPC reads               | Tokens without a live subscription are read in one `getMultipleAccountsInfo` call (≤ 100 mints)                                             |
-| RPC push                | `accountSubscribe` on up to 40 watched mints (3 opening at a time); a pause reaches the feed after a 250 ms debounce                        |
+| Live mint safety        | Up to 40 watched mints re-read in one `getMultipleAccountsInfo` every 10 s, pushed on change (`accountSubscribe` optional, devnet demo)     |
 | Jupiter Swap API v2     | `/order` → user signs → `/execute`; automatic gasless; Ondo tokens forced through USDC                                                      |
 | Solana Actions / Blinks | `@solana/actions` headers (`X-Action-Version: 2.2.1`), `actions.json`, single-signer check on the decoded transaction                       |
 | Wallets                 | Privy embedded Solana wallets (email login) plus Wallet Standard wallets; Privy loads lazily, only when the user signs in or trades         |
@@ -192,7 +192,8 @@ flowchart LR
 ```
 
 **Push, not polling.** Live data (prices, mint safety, the Command Feed) reaches the browser over
-Server-Sent Events. The BFF holds one upstream WebSocket per source per server process, shared and
+Server-Sent Events. The BFF holds one upstream connection per source per server process (the
+CoinGecko WebSocket; one batched Solana read per poll for mint safety), shared and
 reference-counted across clients. On Vercel a stream ends at the function time limit and
 `EventSource` reconnects to a fresh snapshot. The client never polls for live data.
 

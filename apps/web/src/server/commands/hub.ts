@@ -71,10 +71,11 @@ export const COMMAND_HUB_DEFAULTS: Readonly<CommandHubSettings> = Object.freeze(
 });
 
 /**
- * Live safety subscriptions opened at once. Each one reads its mint from the Solana RPC, so a
- * refresh that opens all `maxLiveSafety` together would burst past the RPC rate limit.
+ * Live safety subscriptions requested at once. The safety hub bounds its own RPC load (the poll
+ * transport shares one batched read, the subscribe transport opens a few mints at a time), so
+ * this only caps pending requests. A small value would split the shared first read into many.
  */
-export const SAFETY_SUBSCRIBE_CONCURRENCY = 3;
+export const SAFETY_SUBSCRIBE_CONCURRENCY = 50;
 
 export interface CommandListener {
   onUpsert(command: Command): void;

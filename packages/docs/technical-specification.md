@@ -202,6 +202,30 @@ export function computeSafeSellRawAmount(params: {
 }
 ```
 
+### 2.3. Live Safety for Display (Safety Hub)
+
+Safety-first stays the rule for trades: `prepare`, `quote` and the Actions POST read the mint
+fresh (`getAccountInfo`) and run the guard before they build anything. The safety hub only feeds
+what clients see: `GET /api/stream/safety` and the Command Feed.
+
+- One safety hub per server process, shared by every client. On mainnet it reads mints by
+  **polling** (`SOLANA_SAFETY_TRANSPORT=poll`, the default): one shared timer reads every watched
+  mint with `getMultipleAccountsInfo` (at most 100 mints per request) every
+  `SOLANA_SAFETY_POLL_MS` (default 10000, minimum 2000), and pushes a `safety` event only when a
+  report changes. A new mint is read within about 50 ms (mints arriving together share one read;
+  reads start at least 1 s apart). Multiplier window boundaries flip `canTrade` on time from a
+  local timer, without a read. On an RPC failure the hub keeps each mint's last report, logs, and
+  doubles the interval up to 60 s; the first success resets it. 40 mints cost 6 requests per
+  minute.
+- `SOLANA_SAFETY_TRANSPORT=subscribe` uses one `accountSubscribe` per mint instead, for paid RPC
+  plans with WebSocket headroom. Risk: `@solana/web3.js` 1.x re-sends a failed subscribe at once,
+  forever (`Connection._updateSubscriptions`). On a rate-limited plan one
+  `-32007 15/second request limit reached` became a storm of about 1,000 requests per second for
+  3 mints, which also starved the HTTP reads (production, 2026-12-10). The BFF therefore wraps the
+  connection's WebSocket so failed subscribes back off (1 s doubling to 60 s).
+- The devnet demo hub (`DEMO_ASSET_MINT`) always subscribes, so a live pause shows at once. It
+  watches one mint and has the same backoff.
+
 ---
 
 ## 3. CoinGecko API Integration Specification (RWA, Onchain & Wallets)
@@ -507,10 +531,11 @@ CoinGecko Long Tail Consumer Apps brief: a clear answer without jargon or ten-ta
   (`/onchain/simple/.../token_price` with `include_total_reserve_in_usd`, live updates from the
   CoinGecko WebSocket), its safety report, and the asset's NYSE previous close (Marketstack, one
   batched request for the watchlist).
-- Safety reports stay within the Solana RPC plan's per-second rate limit: tokens without a live
-  subscription are read together with `getMultipleAccountsInfo` (at most 100 mints per request,
-  one request per refresh in practice), and live `accountSubscribe` subscriptions open with
-  bounded concurrency (3 at a time, each with its first `getAccountInfo` read).
+- Safety reports stay within the Solana RPC plan's per-second rate limit. Up to 40 tokens are
+  watched live through the safety hub (§2.3: one batched `getMultipleAccountsInfo` per
+  `SOLANA_SAFETY_POLL_MS` for all of them by default); the others are read together with
+  `getMultipleAccountsInfo` every 5 minutes (at most 100 mints per request, one request per
+  refresh in practice).
 - `GET /api/rwa/watchlist` serves this whole universe from the hub's memory (price, reserve,
   premium vs the NYSE close, safety per token), so the Markets view covers every watched asset,
   not only those with a command; live changes still come from the commands stream.
@@ -561,7 +586,9 @@ cannot cover in time.
 ```bash
 # Solana RPC & Program Configuration
 SOLANA_RPC_URL="https://YOUR-ENDPOINT.solana-mainnet.quiknode.pro/YOUR_TOKEN/"
-SOLANA_WS_URL="wss://YOUR-ENDPOINT.solana-mainnet.quiknode.pro/YOUR_TOKEN/" # optional
+SOLANA_WS_URL="wss://YOUR-ENDPOINT.solana-mainnet.quiknode.pro/YOUR_TOKEN/" # optional, subscribe transport only
+SOLANA_SAFETY_TRANSPORT="poll" # optional: poll (default) | subscribe (§2.3)
+SOLANA_SAFETY_POLL_MS="10000"  # optional: poll interval, minimum 2000
 NEXT_PUBLIC_SOLANA_CLUSTER="mainnet-beta"
 
 # CoinGecko API (server-side only)

@@ -154,9 +154,12 @@ These come from the spec. A change that breaks one is a bug, even if tests pass.
 8. **Blinks only for listed tokens.** An Actions request must name a mint that belongs to the
    CoinGecko RWA asset in the URL.
 9. **Real-time means push.** Latency-sensitive data (prices, mint safety, Command Feed) goes to
-   clients over SSE (`/api/stream/*`). The BFF holds the upstream WebSocket connections
-   (CoinGecko `OnchainSimpleTokenPrice`, Solana `accountSubscribe`). Do not add client-side
-   polling for live data.
+   clients over SSE (`/api/stream/*`). The BFF holds the upstream connections: the CoinGecko
+   WebSocket (`OnchainSimpleTokenPrice`), and Solana mint safety by batched
+   `getMultipleAccountsInfo` polling on mainnet (`accountSubscribe` only when
+   `SOLANA_SAFETY_TRANSPORT=subscribe`, and for the devnet demo). Clients still only receive
+   pushes; do not add client-side polling for live data. Never let a rate-limit error turn into
+   unbounded upstream retries (web3.js re-sends a failed `accountSubscribe` at once, forever).
 
 ## Security
 

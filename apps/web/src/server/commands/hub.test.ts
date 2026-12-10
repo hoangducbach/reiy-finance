@@ -616,43 +616,53 @@ describe('command hub: Solana RPC rate limit', () => {
     return { connection, stats };
   }
 
-  it('reads the safety of a 30-mint watchlist without bursting past the RPC limit', async () => {
-    const mints = Array.from({ length: MINT_COUNT }, (_, i) => address(100 + i));
-    const rpc = rateLimitedRpc();
-    const safetyHub = createSafetyHub({ connection: rpc.connection, now: () => Date.now() });
-    const hub = createCommandHub({
-      coingecko: fakeCoinGecko({
-        details: [
-          nvidiaDetail(mints.map((mint, i) => ({ mint, symbol: `T${i}`, issuer: 'issuer' }))),
-        ],
-        prices: Object.fromEntries(mints.map((mint) => [mint, '99'])),
-        // The deepest LIVE_COUNT tokens get live subscriptions; the rest are polled.
-        reserves: Object.fromEntries(
-          mints.map((mint, i) => [mint, i < LIVE_COUNT ? '1000000' : '100']),
-        ),
-        wallets: {},
-      }),
-      referencePrice: { getQuote: async (symbol) => eodQuote(symbol, 100) },
-      priceHub: fakePriceHub().hub,
-      safetyHub,
-      inspectSafetyMany: (batch) => inspectRwaMintSafetyMany(rpc.connection, batch),
-      now: () => Date.now(),
-      log: () => {},
-    });
+  // poll: one batched read for the polled mints and one shared by every live subscription.
+  // subscribe: one batched read for the polled mints and one read per live subscription.
+  it.each([
+    { transport: 'poll' as const, requests: 2 },
+    { transport: 'subscribe' as const, requests: LIVE_COUNT + 1 },
+  ])(
+    'reads the safety of a 30-mint watchlist without bursting past the RPC limit ($transport)',
+    async ({ transport, requests }) => {
+      const mints = Array.from({ length: MINT_COUNT }, (_, i) => address(100 + i));
+      const rpc = rateLimitedRpc();
+      const safetyHub = createSafetyHub({
+        transport,
+        connection: rpc.connection,
+        now: () => Date.now(),
+      });
+      const hub = createCommandHub({
+        coingecko: fakeCoinGecko({
+          details: [
+            nvidiaDetail(mints.map((mint, i) => ({ mint, symbol: `T${i}`, issuer: 'issuer' }))),
+          ],
+          prices: Object.fromEntries(mints.map((mint) => [mint, '99'])),
+          // The deepest LIVE_COUNT tokens get live subscriptions; the rest are polled.
+          reserves: Object.fromEntries(
+            mints.map((mint, i) => [mint, i < LIVE_COUNT ? '1000000' : '100']),
+          ),
+          wallets: {},
+        }),
+        referencePrice: { getQuote: async (symbol) => eodQuote(symbol, 100) },
+        priceHub: fakePriceHub().hub,
+        safetyHub,
+        inspectSafetyMany: (batch) => inspectRwaMintSafetyMany(rpc.connection, batch),
+        now: () => Date.now(),
+        log: () => {},
+      });
 
-    const pending = hub.subscribe(recorder().listener);
-    await vi.advanceTimersByTimeAsync(1_000);
-    const sub = await pending;
+      const pending = hub.subscribe(recorder().listener);
+      await vi.advanceTimersByTimeAsync(1_000);
+      const sub = await pending;
 
-    expect(rpc.stats.rejected).toBe(0);
-    expect(rpc.stats.maxInFlight).toBeLessThanOrEqual(RPC_LIMIT);
-    const tokens = hub.peekAsset(ASSET_ID)?.asset.tokens ?? [];
-    expect(tokens).toHaveLength(MINT_COUNT);
-    expect(tokens.filter((token) => token.safety?.canTrade === true)).toHaveLength(MINT_COUNT);
-    // One getMultipleAccountsInfo for the polled mints, one read per live subscription.
-    expect(rpc.connection.getMultipleAccountsInfo).toHaveBeenCalledTimes(1);
-    expect(rpc.stats.requests).toBe(LIVE_COUNT + 1);
-    sub.unsubscribe();
-    safetyHub.close();
-  });
+      expect(rpc.stats.rejected).toBe(0);
+      expect(rpc.stats.maxInFlight).toBeLessThanOrEqual(RPC_LIMIT);
+      const tokens = hub.peekAsset(ASSET_ID)?.asset.tokens ?? [];
+      expect(tokens).toHaveLength(MINT_COUNT);
+      expect(tokens.filter((token) => token.safety?.canTrade === true)).toHaveLength(MINT_COUNT);
+      expect(rpc.stats.requests).toBe(requests);
+      sub.unsubscribe();
+      safetyHub.close();
+    },
+  );
 });
