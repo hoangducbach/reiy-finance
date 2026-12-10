@@ -146,8 +146,9 @@ These come from the spec. A change that breaks one is a bug, even if tests pass.
    sign.
 5. **Wallet calls are Solana-only.** CoinGecko wallet endpoints always send `networks=solana`.
    After a successful swap, delete the taker's wallet cache keys (`invalidateWallet`).
-6. **Attribution.** Every response or UI that shows CoinGecko `/onchain/*` data carries
-   "Powered by CoinGecko API" (and the GeckoTerminal logo in the UI).
+6. **Attribution.** Every BFF response that carries CoinGecko `/onchain/*` data includes the
+   `attribution` field ("Powered by CoinGecko API"). In the UI, attribution appears once, in the
+   site footer on every page (with GeckoTerminal), not next to each data block.
 7. **Geofencing.** `/api/swap/*`, `/api/actions/*` and `/api/commands/prepare` return `451` for
    `x-vercel-ip-country: US`.
 8. **Blinks only for listed tokens.** An Actions request must name a mint that belongs to the

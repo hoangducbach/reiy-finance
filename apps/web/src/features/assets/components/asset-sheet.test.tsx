@@ -205,7 +205,8 @@ describe('AssetSheet', () => {
     expect(within(oRow).queryByText('Cheapest')).toBeNull();
     expect(oRow.getAttribute('aria-pressed')).toBe('false');
 
-    expect(screen.getByRole('link', { name: 'Powered by CoinGecko API' })).toBeTruthy();
+    // CoinGecko attribution lives once, in the site footer (AGENTS.md invariant 6).
+    expect(screen.queryByRole('link', { name: 'Powered by CoinGecko API' })).toBeNull();
   });
 
   it('shows the stock logo by the title and on every row, with the issuer as a badge', async () => {

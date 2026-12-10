@@ -267,7 +267,7 @@ Endpoint shapes below follow CoinGecko's official API reference (checked through
 | `GET /api/v3/onchain/wallets/{address}/balances`                     | Analyst+     | 30s       | **HARD RULE:** `networks=solana` is mandatory. Never mix EVM networks in the same call, because the API returns HTTP 400 Bad Request. The BFF sends `per_page=100`. If an item's `balance` is `null` (new tokens), use `balance_raw / 10^decimals`.                            |
 | `GET /api/v3/onchain/wallets/{address}/pnl`                          | Analyst+     | 60s       | **HARD RULE:** `networks=solana` is mandatory. Returns `total_realized_pnl_usd`, `total_unrealized_pnl_usd` and `token_stats[]`. There is no single cost-basis field: use `average_buy_price_usd` and `average_sell_price_usd` per token.                                      |
 
-**Mandatory Attribution Requirement:** Every UI component that displays onchain price data, pool charts or holder lists from the `/onchain/*` group must clearly show the GeckoTerminal logo and the text **"Powered by CoinGecko API"**.
+**Mandatory Attribution Requirement:** Every page that displays onchain price data, pool charts or holder lists from the `/onchain/*` group shows the GeckoTerminal logo and the text **"Powered by CoinGecko API"**. Product decision (2026-12-10): the attribution sits once in the site footer, which is on every page, instead of next to each data block. BFF responses keep their `attribution` field. Needs live confirmation: that CoinGecko's attribution guidelines accept a site-wide footer placement.
 
 ### 3.3. Live Confirmation (2026-12-09, pro key)
 

@@ -4,8 +4,9 @@ export const COINGECKO_API_URL = 'https://www.coingecko.com/en/api';
 export const GECKOTERMINAL_URL = 'https://www.geckoterminal.com';
 
 /**
- * "Powered by CoinGecko API" next to every block that shows CoinGecko `/onchain/*` data
- * (AGENTS.md invariant 6). The GeckoTerminal mark is a text link until the logo asset lands.
+ * "Powered by CoinGecko API" and the GeckoTerminal link. Shown once, in the site footer, which is
+ * on every page (AGENTS.md invariant 6). The GeckoTerminal mark is a text link until the logo
+ * asset lands.
  */
 export function CoinGeckoAttribution({
   className,

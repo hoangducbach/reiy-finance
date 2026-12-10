@@ -198,7 +198,7 @@ Built with shadcn/ui (Radix primitives), styled only through the tokens above.
 | Trade panel    | Buy/Sell segmented control, amount input with max button and quick amounts ($10–$100, §7.1), quote summary, safety status line, one primary button                                                                                |
 | Toasts         | `sonner` with semantic variants (`toast.success`, `toast.error`); include the transaction signature link on success                                                                                                               |
 | Dialogs/sheets | Wallet connect, order review. Focus trapped, Escape closes                                                                                                                                                                        |
-| Attribution    | Every block that shows CoinGecko `/onchain/*` data shows the GeckoTerminal logo and "Powered by CoinGecko API"                                                                                                                    |
+| Attribution    | Once, in the site footer on every page: GeckoTerminal and "Powered by CoinGecko API". Not repeated next to data blocks                                                                                                            |
 
 Icons: Lucide only (installed by shadcn). No emoji as icons.
 

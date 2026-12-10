@@ -3,7 +3,6 @@
 import type { Command } from '@reiy/core';
 import { XIcon } from 'lucide-react';
 import { useMemo } from 'react';
-import { CoinGeckoAttribution } from '@/components/coingecko-attribution';
 import { FROSTED_PANEL } from '@/components/glass';
 import { SectionLabel } from '@/components/section-label';
 import { TradeBackdrop } from '@/components/trade-backdrop';
@@ -231,8 +230,6 @@ function AssetSheetBody({
               hasReference={referenceCloseUsd !== null}
             />
           )}
-
-          {options.length > 0 ? <CoinGeckoAttribution text={quotes.data?.attribution} /> : null}
         </section>
 
         <SafetySummary safety={safety} symbol={selected?.symbol ?? null} />

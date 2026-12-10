@@ -131,7 +131,8 @@ Boundaries:
   wallets 0). Never set `refetchInterval` for live data: use the SSE streams (section 7).
 - After a successful `POST /api/swap/execute`, invalidate the wallet balance and PnL queries of
   the taker.
-- Onchain data blocks must show the CoinGecko attribution (`attribution` field in the response).
+- CoinGecko attribution is shown once, in the site footer on every page. Do not repeat it next to
+  onchain data blocks.
 
 ## 7. Live data (SSE)
 
