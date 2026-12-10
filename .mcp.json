@@ -13,6 +13,10 @@
         "COINGECKO_ENVIRONMENT": "pro"
       },
       "description": "CoinGecko Official MCP: Truy xuất schema & dữ liệu trực tiếp từ /rwas/*, /onchain/* (GeckoTerminal) và /onchain/wallets/*"
+    },
+    "vercel": {
+      "type": "http",
+      "url": "https://mcp.vercel.com"
     }
   }
 }

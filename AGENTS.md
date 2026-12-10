@@ -183,6 +183,9 @@ Upstream APIs change. Verify shapes against official docs before relying on memo
   optional.
 - **Solana Actions:** `@solana/actions`. Every Actions response carries its CORS headers and uses
   the `{ message }` error shape.
+- **Vercel:** the Vercel MCP server (`.mcp.json`, `https://mcp.vercel.com`, OAuth: run `/mcp` to
+  sign in) lists projects, deployments, runtime logs and environment variables. Never write a
+  secret value through it from chat; people enter secrets in the Vercel dashboard.
 
 Record anything you could not verify in the spec's "needs live confirmation" list.
 
