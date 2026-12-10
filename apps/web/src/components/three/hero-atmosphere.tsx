@@ -6,12 +6,12 @@ import { Spotlight } from '@/components/ui/spotlight-new';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { REDUCED_MOTION_QUERY } from './use-three-gate';
 
-// Monochrome versions of the Aceternity spotlight beams, from the foreground token.
+// The Aceternity spotlight beams in the cool-neutral palette (glow and foreground tokens).
 const BEAM = {
   gradientFirst:
-    'radial-gradient(68.54% 68.72% at 55.02% 31.46%, color-mix(in oklab, var(--foreground) 9%, transparent) 0, color-mix(in oklab, var(--foreground) 2%, transparent) 50%, transparent 80%)',
+    'radial-gradient(68.54% 68.72% at 55.02% 31.46%, color-mix(in oklab, var(--glow) 12%, transparent) 0, color-mix(in oklab, var(--foreground) 2%, transparent) 50%, transparent 80%)',
   gradientSecond:
-    'radial-gradient(50% 50% at 50% 50%, color-mix(in oklab, var(--foreground) 6%, transparent) 0, color-mix(in oklab, var(--foreground) 2%, transparent) 80%, transparent 100%)',
+    'radial-gradient(50% 50% at 50% 50%, color-mix(in oklab, var(--glow) 8%, transparent) 0, color-mix(in oklab, var(--foreground) 2%, transparent) 80%, transparent 100%)',
   gradientThird:
     'radial-gradient(50% 50% at 50% 50%, color-mix(in oklab, var(--foreground) 4%, transparent) 0, color-mix(in oklab, var(--foreground) 1%, transparent) 80%, transparent 100%)',
 };
@@ -26,7 +26,10 @@ export function HeroAtmosphere() {
   const reducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-      <div className="absolute inset-0 bg-[radial-gradient(60%_45%_at_50%_0%,color-mix(in_oklab,var(--foreground)_14%,transparent),transparent_70%)]" />
+      {/* Steel-blue light from above, brightest past the top edge (design-system.md §2.3). Its
+          strength is capped so header text keeps 4.5:1 over it; phones get a softer, wider glow
+          because the header's text sits nearer the middle there. */}
+      <div className="absolute inset-0 bg-[radial-gradient(140%_55%_at_50%_-30%,color-mix(in_oklab,var(--glow)_46%,transparent),color-mix(in_oklab,var(--glow)_16%,transparent)_45%,transparent_80%)] md:bg-[radial-gradient(70%_80%_at_50%_-28%,var(--glow),color-mix(in_oklab,var(--glow)_48%,transparent)_34%,color-mix(in_oklab,var(--glow)_12%,transparent)_60%,transparent_82%)]" />
       <MotionConfig reducedMotion="user">
         <Spotlight {...BEAM} duration={9} xOffset={80} />
       </MotionConfig>

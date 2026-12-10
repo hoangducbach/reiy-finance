@@ -17,8 +17,10 @@ Inputs:
 
 ## 1. Principles
 
-1. **Black and white first.** The interface is monochrome. Color appears only as a signal (price
-   up or down, warning, error) or as a rare highlight. If a screen looks colorful, it is wrong.
+1. **Cool neutrals first.** The interface is black and white pulled slightly toward steel blue:
+   blue-black surfaces, cold chrome highlights (the Colossus reference). Saturated color appears
+   only as a signal (price up or down, warning, error) or in content such as stock and token
+   logos. If the chrome or surfaces look colorful, it is wrong.
 2. **Quiet until it matters.** Large type, lots of space, few elements per view. One focal point
    per screen: the chrome headline on the landing, the price on a token card, the order button in
    the trade panel.
@@ -32,31 +34,32 @@ Inputs:
 
 ## 2. Color
 
-### 2.1 Base palette (monochrome)
+### 2.1 Base palette (cool neutrals)
 
-Neutral grays with no blue or warm tint. All values are for the dark theme; there is no light
-theme in the MVP.
+Neutrals with a slight steel-blue tint (OKLCH hue 250–262, chroma ≤ 0.016), so black reads as
+deep blue-black and white as cold white. All values are for the dark theme; there is no light
+theme in the MVP. Contrast ratios are computed from these values.
 
-| Token                  | Hex       | Use                                                           |
-| ---------------------- | --------- | ------------------------------------------------------------- |
-| `--background`         | `#000000` | Page canvas (OLED black)                                      |
-| `--surface-1`          | `#0A0A0A` | Cards, panels                                                 |
-| `--surface-2`          | `#121212` | Raised surfaces: popovers, dialogs, hovered rows              |
-| `--surface-3`          | `#1A1A1A` | Inputs, segmented controls, chips                             |
-| `--border`             | `#232323` | Hairline dividers and card edges (1px)                        |
-| `--border-strong`      | `#3A3A3A` | Focusable control outlines, active tabs                       |
-| `--foreground`         | `#F5F5F5` | Primary text, headings, key numbers                           |
-| `--muted-foreground`   | `#8A8A8A` | Secondary text, labels, axis ticks (≥ 4.5:1 on `--surface-1`) |
-| `--subtle`             | `#5A5A5A` | Disabled text, placeholders (never for required information)  |
-| `--primary`            | `#FFFFFF` | Primary button fill (black text on white)                     |
-| `--primary-foreground` | `#000000` | Text on primary                                               |
+| Token                  | OKLCH (≈ hex)                 | Use                                                               |
+| ---------------------- | ----------------------------- | ----------------------------------------------------------------- |
+| `--background`         | `0.145 0.008 262` (`#080A0E`) | Page canvas                                                       |
+| `--surface-1`          | `0.175 0.009 262` (`#0E1115`) | Cards, panels                                                     |
+| `--surface-2`          | `0.2 0.01 262` (`#14161B`)    | Raised surfaces: popovers, dialogs, hovered rows                  |
+| `--surface-3`          | `0.235 0.012 262` (`#1B1E24`) | Inputs, segmented controls, chips                                 |
+| `--border`             | `0.27 0.012 262` (`#23272C`)  | Hairline dividers and card edges (1px)                            |
+| `--border-strong`      | `0.37 0.014 260` (`#3B4047`)  | Focusable control outlines, active tabs                           |
+| `--foreground`         | `0.97 0.004 250` (`#F3F5F8`)  | Primary text, headings, key numbers                               |
+| `--muted-foreground`   | `0.7 0.016 255` (`#9EA5AF`)   | Secondary text, labels, axis ticks (6.7:1 on `--surface-3` or up) |
+| `--primary`            | `0.97 0.004 250` (`#F3F5F8`)  | Primary button fill (dark text on white)                          |
+| `--primary-foreground` | `0.145 0.008 262` (`#080A0E`) | Text on primary                                                   |
+| `--glow`               | `0.82 0.035 250` (`#B4C6DB`)  | Steel-blue light: hero top glow, chrome tint, focus ring. No text |
 
 In code the palette lives in `apps/web/src/app/globals.css` under shadcn's token names:
 `--surface-1` is `--card`, `--surface-2` is `--popover` and `--muted`, `--surface-3` is
 `--secondary` and `--accent`, and `--border-strong` is also `--input`. Use the Tailwind classes
 (`bg-card`, `text-muted-foreground`, `border-border`, `text-positive`, ...), never raw hex.
 
-Primary actions are white buttons with black text. Secondary actions are outlined with
+Primary actions are cold-white buttons with blue-black text. Secondary actions are outlined with
 `--border-strong` and white text. There is no brand hue.
 
 ### 2.2 Highlights (signals only)
@@ -78,13 +81,13 @@ Rules:
 
 ### 2.3 Light effects
 
-| Effect           | Recipe                                                                                                                                                             |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Spotlight        | `radial-gradient(60% 40% at 50% 0%, rgb(255 255 255 / 0.16), transparent 70%)` on the hero                                                                         |
-| Card glow        | `radial-gradient(40% 60% at 0% 30%, color-mix(in oklab, var(--signal) 14%, transparent), transparent)` behind a price card, tinted by its direction                |
-| Chrome text (2D) | `background: linear-gradient(180deg, #FFFFFF 0%, #9A9A9A 45%, #2A2A2A 55%, #D9D9D9 100%); background-clip: text; color: transparent`                               |
-| Chrome text (3D) | React Three Fiber `Text3D` with a metallic `MeshStandardMaterial` (`metalness: 1`, `roughness: 0.15–0.3`) lit by a Lightformer studio `Environment`; see section 6 |
-| Grain            | Optional 2–4% opacity noise overlay on hero backgrounds only                                                                                                       |
+| Effect           | Recipe                                                                                                                                                                  |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Top glow         | `radial-gradient(...)` of `--glow` from above the top edge, brightest at the center (Colossus). Capped so header text keeps ≥ 4.5:1 (measured: ≥ 8:1); softer on phones |
+| Card glow        | `radial-gradient(40% 60% at 0% 30%, color-mix(in oklab, var(--signal) 14%, transparent), transparent)` behind a price card, tinted by its direction                     |
+| Chrome text (2D) | `background: linear-gradient(180deg, #FFFFFF 0%, #9A9A9A 45%, #2A2A2A 55%, #D9D9D9 100%); background-clip: text; color: transparent`                                    |
+| Chrome text (3D) | React Three Fiber `Text3D` with a metallic `MeshStandardMaterial` (`metalness: 1`, `roughness: 0.15–0.3`) lit by a Lightformer studio `Environment`; see section 6      |
+| Grain            | Optional 2–4% opacity noise overlay on hero backgrounds only                                                                                                            |
 
 ## 3. Typography
 

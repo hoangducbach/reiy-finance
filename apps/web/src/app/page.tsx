@@ -15,7 +15,8 @@ export default function Home() {
       <main className="flex-1">
         <section className="relative isolate overflow-hidden">
           <HeroAtmosphere />
-          <div className="mx-auto flex w-full max-w-3xl flex-col items-center px-5 pt-10 text-center md:px-8 md:pt-16">
+          {/* The header is fixed and transparent here, so the hero starts under it (pt-16 = its height). */}
+          <div className="mx-auto flex w-full max-w-3xl flex-col items-center px-5 pt-26 text-center md:px-8 md:pt-32">
             <SectionLabel className="md:hidden">Tokenized US stocks on Solana</SectionLabel>
             {/* Fixed height: the 2D chrome text and the 3D canvas share the box, no layout shift. */}
             <HeroWordmark className="mt-2 h-36 w-full sm:h-48 md:mt-0 md:h-64" />

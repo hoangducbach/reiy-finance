@@ -190,17 +190,50 @@ export function ChromeCanvas({
 
 /**
  * Studio light from emissive strips rendered once into a cube map: long horizontal bands give
- * the white and grey reflections of the Colossus chrome type, on a black environment.
+ * the white and grey reflections of the Colossus chrome type, on a black environment. Some strips
+ * are tinted steel blue so the chrome matches the cool-neutral palette (globals.css `--glow`).
  */
+const COOL_WHITE = '#e3ebf7';
+const STEEL = '#93a8c4';
 const ChromeEnvironment = memo(function ChromeEnvironment() {
   return (
     <Environment resolution={256} frames={1}>
-      <Lightformer form="rect" intensity={4} position={[0, 5, 2]} scale={[12, 1.2, 1]} />
-      <Lightformer form="rect" intensity={1.6} position={[0, 1.4, 6]} scale={[10, 0.35, 1]} />
-      <Lightformer form="rect" intensity={1.2} position={[0, -2.2, 6]} scale={[10, 0.2, 1]} />
-      <Lightformer form="rect" intensity={2.5} position={[-6, 0.5, 1]} scale={[0.6, 6, 1]} />
-      <Lightformer form="rect" intensity={1.5} position={[6, -0.5, 1]} scale={[0.6, 6, 1]} />
-      <Lightformer form="ring" intensity={0.8} position={[0, 0, -7]} scale={6} />
+      <Lightformer
+        form="rect"
+        intensity={4}
+        color={COOL_WHITE}
+        position={[0, 5, 2]}
+        scale={[12, 1.2, 1]}
+      />
+      <Lightformer
+        form="rect"
+        intensity={3}
+        color={COOL_WHITE}
+        position={[0, 1.4, 6]}
+        scale={[10, 0.35, 1]}
+      />
+      <Lightformer
+        form="rect"
+        intensity={1.2}
+        color={STEEL}
+        position={[0, -2.2, 6]}
+        scale={[10, 0.2, 1]}
+      />
+      <Lightformer
+        form="rect"
+        intensity={2.5}
+        color={COOL_WHITE}
+        position={[-6, 0.5, 1]}
+        scale={[0.6, 6, 1]}
+      />
+      <Lightformer
+        form="rect"
+        intensity={1.5}
+        color={STEEL}
+        position={[6, -0.5, 1]}
+        scale={[0.6, 6, 1]}
+      />
+      <Lightformer form="ring" intensity={0.8} color={STEEL} position={[0, 0, -7]} scale={6} />
     </Environment>
   );
 });
