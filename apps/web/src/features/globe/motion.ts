@@ -13,7 +13,7 @@ export interface GlobeMotion extends Orientation {
   dragging: boolean;
   /** True after the first drag, click or selection: the idle turn stops for good. */
   interacted: boolean;
-  /** A pin is hovered: the idle turn pauses so the card stays under the pointer. */
+  /** A pin is hovered or its card is open: the idle turn pauses so the card stays put. */
   hovering: boolean;
 }
 

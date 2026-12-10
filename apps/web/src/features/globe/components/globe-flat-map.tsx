@@ -73,6 +73,7 @@ export function GlobeFlatMap({
             />
             <circle cx={x} cy={y} r={active ? 4 : 2.6} className="fill-glow/20" />
             <circle
+              data-pin={asset.id}
               cx={x}
               cy={y}
               r={active ? 1.8 : 1.2}

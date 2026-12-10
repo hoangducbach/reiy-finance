@@ -452,7 +452,12 @@ Layout (≥ 1024 px): fixed `SiteHeader wide` with the mode switch in its centre
 freshness hint and the key hints); the stage; a right "You" column (`YouPanel`). Below 1024 px the
 rail is a liquid-glass bottom dock (`DeckDock`, safe-area padding) and "You" opens as a bottom
 sheet from HOLDINGS. Both layouts are in the DOM and switched with CSS, so there is no hydration
-flash. A skip link jumps to `#deck-main`; the page has one (visually hidden) `h1`.
+flash. Globe mode (`view=globe`) has its own desktop layout (`data-deck-layout="immersive"`): the
+page is one screen (`lg:h-dvh`, no scroll), `GlobeView` fixes the canvas under the header, and the
+deck floats the rail (with the feed status) and "You" at the left edge and a compact footer
+(attribution) in the bottom-right corner, each a `GlassPanel` marked `data-globe-panel`; the HUD
+card keeps clear of every marked panel (`features/globe/hud-placement.ts`). The deck passes its
+Command Feed to `GlobeView`, so Globe mode opens no second stream. A skip link jumps to `#deck-main`; the page has one (visually hidden) `h1`.
 
 Modes live in `?view=` (`commands` default, `markets`, `globe`; `useDeckView`, `router.replace`,
 other params kept so the asset sheet's `?asset=&mint=` still works). The switch is a WAI-ARIA
@@ -490,5 +495,7 @@ animate with `layout`. The leaving stage copy is `inert` and `aria-hidden`. Unde
 there is no entrance, exit or logo travel.
 
 Tests: `features/deck/*.test.ts` (pure: view, why sentence, chart geometry, market rows, wallet
-summary, selection) and `components/command-deck.test.tsx` (fake `EventSource`, a URL store behind
+summary, selection), `features/globe/hud-placement.test.ts` (card above or below, clamping,
+panels, follow step), `features/globe/globe-view.test.tsx` (placement from scene frames, smooth
+follow, reduced motion, list toggle) and `components/command-deck.test.tsx` (fake `EventSource`, a URL store behind
 `next/navigation`, `next/dynamic` and `TokenCoin` mocked).

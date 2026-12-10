@@ -9,6 +9,7 @@ import {
   Color,
   Float32BufferAttribute,
   Object3D,
+  PerspectiveCamera,
   Vector3,
   type Group,
   type InstancedMesh,
@@ -109,7 +110,8 @@ export default function GlobeScene(props: GlobeSceneProps) {
   const setHover = (id: string | null) => {
     if (hovered.current === id) return;
     hovered.current = id;
-    motion.current = { ...motion.current, hovering: id !== null };
+    // Pause at once; the turn resumes only when the card closes (`activeId` back to null).
+    if (id !== null) motion.current = { ...motion.current, hovering: true };
     onHover(id);
     invalidate.current();
   };
@@ -245,8 +247,21 @@ function GlobeContents({
     invalidate();
   }, [focus, animate, motion, invalidate]);
 
-  // Redraw on-demand canvases when what is highlighted changes.
-  useEffect(() => invalidate(), [activeId, pins, invalidate]);
+  // Redraw on-demand canvases when what is highlighted changes. While a card is open (hovered,
+  // or the pointer is on the card) the idle turn pauses, so the card does not drift away.
+  useEffect(() => {
+    motion.current = { ...motion.current, hovering: activeId !== null };
+    invalidate();
+  }, [activeId, pins, invalidate, motion]);
+
+  // The field of view is vertical: on a box taller than wide, zoom out so the globe fits the
+  // width too. Its diameter is then about 0.87 of the box's shorter side.
+  useLayoutEffect(() => {
+    if (!(camera instanceof PerspectiveCamera)) return;
+    camera.zoom = Math.min(1, size.width / Math.max(1, size.height));
+    camera.updateProjectionMatrix();
+    invalidate();
+  }, [camera, size.width, size.height, invalidate]);
 
   const materials = useRef<ShaderMaterial[]>([]);
   const registerMaterial = (material: ShaderMaterial | null) => {
@@ -263,8 +278,9 @@ function GlobeContents({
     node.rotation.set(orientation.pitch, orientation.yaw, 0);
 
     if (animate) time.current += dt;
+    const zoom = camera instanceof PerspectiveCamera ? camera.zoom : 1;
     const pixelsPerUnit =
-      (state.size.height * state.viewport.dpr) / (2 * Math.tan(((FOV / 2) * Math.PI) / 180));
+      (state.size.height * state.viewport.dpr * zoom) / (2 * Math.tan(((FOV / 2) * Math.PI) / 180));
     for (const material of materials.current) {
       const uniforms = material.uniforms;
       if (uniforms.uTime) uniforms.uTime.value = time.current;

@@ -230,7 +230,8 @@ describe('GlobeView with WebGL', () => {
     expect(row('Tesla').getAttribute('aria-pressed')).toBe('true');
     act(() => lastSceneProps().onPick(null));
     expect(row('Tesla').getAttribute('aria-pressed')).toBe('false');
-    expect(screen.queryByTestId('globe-hud')).toBeNull();
+    // The card fades out, then leaves the DOM.
+    await waitFor(() => expect(screen.queryByTestId('globe-hud')).toBeNull());
   });
 
   it('arrow keys cycle the pins while the globe has focus; Escape closes', async () => {
@@ -249,7 +250,7 @@ describe('GlobeView with WebGL', () => {
     expect(screen.getByRole('heading', { name: 'TSMC' })).toBeTruthy();
 
     await user.keyboard('{Escape}');
-    expect(screen.queryByTestId('globe-hud')).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId('globe-hud')).toBeNull());
   });
 
   it('Enter on the globe opens the active asset', async () => {
@@ -311,7 +312,8 @@ describe('GlobeView with WebGL', () => {
 
   it('keeps a hovered card briefly after the pointer leaves its pin, then closes it', async () => {
     await renderWithScene();
-    vi.useFakeTimers();
+    // Only the grace timer is fake: the card's exit animation runs on real frames.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       act(() => lastSceneProps().onHover('amazon'));
       expect(screen.getByTestId('globe-hud')).toBeTruthy();
@@ -319,9 +321,129 @@ describe('GlobeView with WebGL', () => {
       act(() => vi.advanceTimersByTime(100));
       expect(screen.getByTestId('globe-hud')).toBeTruthy();
       act(() => vi.advanceTimersByTime(300));
-      expect(screen.queryByTestId('globe-hud')).toBeNull();
+      // The grace period is over: the card is leaving.
+      expect(lastSceneProps().activeId).toBeNull();
     } finally {
       vi.useRealTimers();
     }
+    // Its exit fades it out, then it leaves the DOM.
+    await waitFor(() => expect(screen.queryByTestId('globe-hud')).toBeNull());
+  });
+
+  describe('the floating card', () => {
+    const SOLANA = { x: 0, y: 0, visible: true };
+
+    /** jsdom has no layout: give the box and the card the sizes a 1440px screen would. */
+    function layout() {
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        return this.hasAttribute('data-hud-card') ? 280 : 0;
+      });
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        return this.hasAttribute('data-hud-card') ? 220 : 0;
+      });
+      const box = screen.getByTestId('globe-box');
+      Object.defineProperty(box, 'clientWidth', { configurable: true, value: 1440 });
+      Object.defineProperty(box, 'clientHeight', { configurable: true, value: 836 });
+    }
+
+    function frame(x: number, y: number, visible = true) {
+      act(() => lastSceneProps().onFrame({ active: { x, y, visible }, solana: SOLANA }));
+    }
+
+    function position() {
+      const anchor = screen.getByTestId('globe-hud-anchor');
+      const match = /translate3d\(([-\d.]+)px, ([-\d.]+)px/.exec(anchor.style.transform);
+      return {
+        x: Number(match?.[1]),
+        y: Number(match?.[2]),
+        side: anchor.dataset.side,
+        visibility: anchor.style.visibility,
+      };
+    }
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it('sits above the pin with its caret on it, and flips below near the top', async () => {
+      await renderWithScene();
+      layout();
+      act(() => lastSceneProps().onHover('nvidia'));
+      await screen.findByTestId('globe-hud');
+
+      frame(700, 500);
+      // Centred on the pin; its bottom edge 16px above it, so the pin and cursor stay visible.
+      expect(position()).toMatchObject({ x: 560, y: 264, side: 'above', visibility: 'visible' });
+      expect(screen.getByTestId('globe-hud-anchor').style.getPropertyValue('--hud-caret')).toBe(
+        '140px',
+      );
+
+      frame(700, 100);
+      // A flip snaps (sliding across the pin would cover it).
+      expect(position()).toMatchObject({ x: 560, y: 116, side: 'below' });
+    });
+
+    it('takes the pointer only on the card, never on the space around it', async () => {
+      await renderWithScene();
+      act(() => lastSceneProps().onHover('nvidia'));
+      const hud = await screen.findByTestId('globe-hud');
+      expect(screen.getByTestId('globe-hud-anchor').className).toContain('pointer-events-none');
+      expect(hud.closest('.pointer-events-auto')).toBeTruthy();
+    });
+
+    it('follows its pin smoothly while the globe turns', async () => {
+      await renderWithScene();
+      layout();
+      act(() => lastSceneProps().onHover('nvidia'));
+      await screen.findByTestId('globe-hud');
+      frame(700, 500);
+      frame(800, 500);
+      const { x } = position();
+      expect(x).toBeGreaterThan(560);
+      expect(x).toBeLessThan(660);
+      // It catches up on its own once the globe stops drawing.
+      await waitFor(() => expect(position().x).toBe(660));
+    });
+
+    it('under reduced motion, moves at once and only fades in', async () => {
+      await renderWithScene({}, true);
+      layout();
+      act(() => lastSceneProps().onHover('nvidia'));
+      const card = (await screen.findByTestId('globe-hud')).closest<HTMLElement>('[data-hud-card]');
+      expect(card?.style.transform ?? '').not.toMatch(/translate|scale/);
+      frame(700, 500);
+      frame(800, 500);
+      expect(position().x).toBe(660);
+    });
+
+    it('enters with a short rise and a slight scale when motion is allowed', async () => {
+      await renderWithScene();
+      act(() => lastSceneProps().onHover('nvidia'));
+      const card = (await screen.findByTestId('globe-hud')).closest<HTMLElement>('[data-hud-card]');
+      expect(card?.style.transform).toMatch(/translateY\(6px\) scale\(0\.97\)/);
+    });
+
+    it('hides while its pin is behind the globe', async () => {
+      await renderWithScene();
+      layout();
+      act(() => lastSceneProps().onPick('nvidia'));
+      frame(700, 500, false);
+      expect(position().visibility).toBe('hidden');
+    });
+  });
+
+  it('folds the list into a Headquarters toggle on narrow desktops', async () => {
+    const user = userEvent.setup();
+    await renderWithScene();
+    const toggle = screen.getByRole('button', { name: /^Headquarters/ });
+    const list = document.getElementById(toggle.getAttribute('aria-controls') ?? '');
+    expect(list?.getAttribute('aria-label')).toBe('Stocks on the globe');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(list?.className).toContain('lg:max-xl:hidden');
+    await user.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(list?.className).not.toContain('lg:max-xl:hidden');
   });
 });

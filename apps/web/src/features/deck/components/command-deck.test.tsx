@@ -60,11 +60,17 @@ vi.mock('next/navigation', () => ({
   },
 }));
 
+const globeProps = vi.hoisted(() => vi.fn<(props: { commands?: readonly unknown[] }) => void>());
+
 vi.mock('next/dynamic', () => ({
   default: () =>
-    function FakeGlobe({ onSelectAsset }: { onSelectAsset?: (id: string) => void }) {
+    function FakeGlobe(props: {
+      onSelectAsset?: (id: string) => void;
+      commands?: readonly unknown[];
+    }) {
+      globeProps(props);
       return (
-        <button type="button" onClick={() => onSelectAsset?.('sp500-tokenized-etf')}>
+        <button type="button" onClick={() => props.onSelectAsset?.('sp500-tokenized-etf')}>
           Globe pin
         </button>
       );
@@ -618,6 +624,38 @@ describe('CommandDeck', () => {
       `/app?view=globe&asset=sp500-tokenized-etf&mint=${buy.token.mint}`,
       { scroll: false },
     );
+  });
+
+  it('lays Globe mode out full screen: rail, You and footer float as liquid glass', async () => {
+    nav.reset('view=globe');
+    const { container } = await renderDeck();
+    emit('snapshot', { commands: [buy] });
+
+    const root = container.querySelector('[data-deck-layout]');
+    expect(root?.getAttribute('data-deck-layout')).toBe('immersive');
+    // One screen on desktop: the globe fills it and the page does not scroll.
+    expect(root?.className).toContain('lg:h-dvh');
+    expect(root?.className).toContain('lg:overflow-hidden');
+
+    const panels = [...container.querySelectorAll('[data-globe-panel]')];
+    const rail = screen
+      .getAllByRole('navigation', { name: 'Deck sections' })
+      .find((nav) => nav.closest('[data-globe-panel]'));
+    expect(rail?.closest('[data-slot="glass-panel"]')).toBeTruthy();
+    const you = screen.getByRole('complementary', { name: 'You' });
+    expect(you.closest('[data-globe-panel]')).toBeTruthy();
+    // The attribution stays on screen in a glass footer (AGENTS.md invariant 6).
+    const footer = panels.find((panel) => panel.tagName === 'FOOTER');
+    expect(footer?.textContent).toContain('Powered by CoinGecko API');
+    // The globe shares the deck's feed instead of opening its own.
+    expect(globeProps).toHaveBeenLastCalledWith(expect.objectContaining({ commands: [buy] }));
+  });
+
+  it('keeps the column layout outside Globe mode', async () => {
+    const { container } = await renderDeck();
+    const root = container.querySelector('[data-deck-layout]');
+    expect(root?.getAttribute('data-deck-layout')).toBe('columns');
+    expect(container.querySelector('[data-globe-panel]')).toBeNull();
   });
 
   it('has a skip link to main and one h1', async () => {

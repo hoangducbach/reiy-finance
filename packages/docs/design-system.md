@@ -207,10 +207,27 @@ It is a map, not chrome, so it is lit by shaders, not the studio environment.
   turn to a selected pin; a short light trail running along each arc. Under reduced motion: no idle
   turn, no inertia, no trail, and a selection jumps to the pin. No zoom, so the page keeps its
   scroll wheel; touch drags turn horizontally and let vertical swipes scroll.
-- HUD: a frosted card (`FROSTED_PANEL`) beside the hovered or selected pin with logo, name,
-  tokens, price, premium vs the NYSE close (sign and arrow), safety (icon and words) and two
-  actions; "Buy" is the one liquid-glass control. Docked in a corner without WebGL, below the
-  globe on phones.
+- Layout: full screen from 1024px. The canvas fills the viewport under the header (diameter about
+  0.87 of the shorter side; the camera zooms out on boxes taller than wide) and the page does not
+  scroll. The rail with the feed status and "You" float at the left edge, the HEADQUARTERS list
+  at the right edge (a "Headquarters" toggle chip between 1024 and 1279px), the PINS · LIVE chip
+  bottom left and the footer strip (attribution) bottom right, all clear of the globe's middle.
+  Phones and tablets: a full-width globe above the list; the dock as elsewhere.
+- Glass: those panels, the chip and the card are `GlassPanel` (`features/deck`): Aceternity
+  `LiquidGlass` with a deep rim (bevel 22px, displacement 64px, aberration 2px, frost 1.2px,
+  tint 3.5%) so the globe bends through an 8px clear rim, and text on a 64% `--background` body
+  inside it. Safari and Firefox get the frosted fallback, reduced transparency a solid `--card`.
+- HUD: a liquid-glass card above the hovered or selected pin, centred, 16px clear of it, with a
+  caret pointing down at the pin, so the pin and the pointer stay visible. It flips below when
+  there is no room above, stays inside the viewport and slides off the glass panels while the
+  caret can still reach the pin (`hud-placement.ts`). It follows the pin each frame with an
+  exponential ease (rate 22/s) and snaps on a new pin or a flip. Entrance: fade, 6px rise and
+  0.97 → 1 scale in 200ms ease-out; exit 120ms; reduced motion: opacity only, no movement.
+  Only the card takes the pointer; a 250ms grace keeps it while the pointer moves onto it, and
+  the idle turn pauses while it is open. Content: logo, name, tokens, price, premium vs the NYSE
+  close (sign and arrow), safety (icon and words) and two actions; "Buy" is bright glass. On
+  phones it docks above the bottom dock. Without WebGL the flat map (full screen too) anchors
+  the card above its dot the same way.
 - Accessibility: the canvas is `aria-hidden`; the globe box is a focusable `role="group"` with
   `aria-roledescription="3D globe"`, a visible focus ring and a hint shown on focus. Arrow keys
   cycle the pins west to east, Home and End jump to the ends, Enter opens the asset, Escape
@@ -218,8 +235,10 @@ It is a map, not chrome, so it is lit by shaders, not the studio environment.
   beside the globe as the screen-reader source of truth; picking a row selects its pin. Without
   WebGL the same dots draw as a flat SVG map with the pins.
 - Contrast, measured from Chromium screenshots (worst background pixel behind the glyphs, text
-  hidden) at 1440 and 390px: HUD text ≥ 6.8:1, list text ≥ 6.1:1 (muted on the
-  selected row), stats ≥ 6.8:1.
+  hidden) at 1800×860, 1440×900 and 390×844, refracting, frosted and reduced-transparency, card
+  open: muted text on panels and card ≥ 5.8:1 (HUD 6.0, list 6.25, rail 6.9, footer 6.7,
+  stats 7.3), "Wallet not configured" on its clear glass control 4.7:1, white ≥ 14.5:1, "Buy"
+  13.1:1.
 
 ## 7. Components
 
@@ -336,10 +355,12 @@ middle, a quiet "You" column on the right; the §7.1 backdrop, fixed behind the 
   of tiles tinted `--positive` / `--negative` at 8, 14 or 20% by the size of the gap with the
   signed number and arrow written in every tile, then a clean table (sticky header, tabular
   right-aligned numbers, stacked stock logo with issuer badge).
-- **Glass.** Liquid glass only on controls: the mode switch (Commands · Markets · Globe, the
+- **Glass.** Liquid glass on controls: the mode switch (Commands · Markets · Globe, the
   selected tab a cold-white pill that slides), the market filters, the stage's primary action, the
   connect button and, on phones, the bottom dock. The dock puts a 70% `--background` body inside
-  the glass because page content scrolls under it.
+  the glass because page content scrolls under it. Globe mode is the exception: it is full
+  screen and its rail, "You", list, chips, footer and card are liquid-glass panels over the
+  globe (§6.1).
 - **Phones.** The rail becomes the dock (four 56px targets, safe-area padding) and "You" a bottom
   sheet. The mode switch moves under the header.
 - **Motion.** Springs (stiffness 380, damping 34; about 300 ms): the stage cross-fades with a 16px

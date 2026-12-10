@@ -33,7 +33,7 @@ export function GlobeAssetList({
       <caption className="sr-only">
         Tokenized stocks by headquarters city, west to east. Choose one to show it on the globe.
       </caption>
-      <thead className="sticky top-0 z-10 bg-card/95 supports-backdrop-filter:bg-card/80 supports-backdrop-filter:backdrop-blur-md">
+      <thead className="sticky top-0 z-10 bg-background/95 supports-backdrop-filter:bg-background/80 supports-backdrop-filter:backdrop-blur-md">
         <tr className="font-mono text-[0.6875rem] tracking-[0.16em] text-muted-foreground uppercase">
           <th scope="col" className="w-full py-2 pr-2 pl-3 text-left font-normal">
             Stock

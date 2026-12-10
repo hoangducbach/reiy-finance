@@ -12,6 +12,7 @@ import {
 } from 'motion/react';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { CoinGeckoAttribution } from '@/components/coingecko-attribution';
 import { SiteFooter } from '@/components/site-footer';
 import { SiteHeader } from '@/components/site-header';
 import { TradeBackdrop } from '@/components/trade-backdrop';
@@ -26,6 +27,7 @@ import { isTradableAsset, type TradeRequest } from '@/features/trade/api';
 import { TradeDialog } from '@/features/trade/components/trade-dialog';
 import { useTradeFlow } from '@/features/trade/use-trade-flow';
 import { useWalletSession } from '@/features/wallet/wallet-session';
+import { cn } from '@/lib/utils';
 import { useDeckKeyboard, useDeckView, useMarketRows, useWalletSummary } from '../hooks';
 import { resolveSelection, stepSelection } from '../selection';
 import { DECK_VIEW_LABELS } from '../view';
@@ -33,6 +35,7 @@ import { CommandQueue, LAYOUT_SPRING } from './command-queue';
 import { CommandStage, MICRO_LABEL } from './command-stage';
 import { DECK_STAGE_ID, DeckModeSwitch } from './deck-mode-switch';
 import { DeckDock, DeckRail, type RailItem } from './deck-rail';
+import { GlassPanel } from './glass-panel';
 import { MarketsView } from './markets-view';
 import { YouPanel } from './you-panel';
 
@@ -43,6 +46,8 @@ const GlobeView = dynamic(() => import('@/features/globe/globe-view').then((m) =
 });
 
 const DESKTOP_QUERY = '(min-width: 1024px)';
+/** Same as `GLOBE_PANEL_ATTR` in the globe view, kept here so the globe stays out of this chunk. */
+const GLOBE_PANEL = { 'data-globe-panel': '' } as const;
 
 type QueueFilter = 'all' | 'alerts';
 
@@ -204,6 +209,8 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
     feed.commands.find((command) => command.assetId === sheet.assetId) ??
     null;
 
+  const immersive = view === 'globe';
+
   const status = (
     <FeedStatus
       session={feed.commands[0]?.metrics.session ?? null}
@@ -214,7 +221,14 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="relative isolate flex min-h-dvh flex-col font-sans">
+      <div
+        data-deck-layout={immersive ? 'immersive' : 'columns'}
+        className={cn(
+          'relative isolate flex min-h-dvh flex-col font-sans',
+          // Globe mode on desktop: one screen, the globe behind floating glass panels.
+          immersive && 'lg:h-dvh lg:overflow-hidden',
+        )}
+      >
         <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10">
           <TradeBackdrop />
         </div>
@@ -234,20 +248,54 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
           />
         </SiteHeader>
 
-        <div className="mx-auto w-full max-w-[1440px] flex-1 px-5 pt-16 md:px-8 lg:grid lg:grid-cols-[12.5rem_minmax(0,1fr)_17rem] lg:gap-10 xl:grid-cols-[14rem_minmax(0,1fr)_19rem] xl:gap-16">
-          <div className="sticky top-16 hidden h-[calc(100dvh-4rem)] py-10 lg:block">
-            <DeckRail counts={counts} active={activeRail} onSelect={onRail}>
-              <div className="mt-auto flex flex-col gap-5">
-                {status}
-                <KeyHints />
-              </div>
-            </DeckRail>
-          </div>
+        <div
+          className={cn(
+            'mx-auto w-full max-w-[1440px] flex-1 px-5 pt-16 md:px-8',
+            !immersive &&
+              'lg:grid lg:grid-cols-[12.5rem_minmax(0,1fr)_17rem] lg:gap-10 xl:grid-cols-[14rem_minmax(0,1fr)_19rem] xl:gap-16',
+          )}
+        >
+          {immersive ? (
+            // The rail and "You" float at the left edge as liquid glass; the space between and
+            // below them stays the globe's, for dragging.
+            <div className="pointer-events-none fixed top-20 bottom-16 left-5 z-20 hidden w-64 flex-col gap-3 lg:flex">
+              <GlassPanel
+                {...GLOBE_PANEL}
+                className="pointer-events-auto shrink-0"
+                bodyClassName="p-3"
+              >
+                <DeckRail counts={counts} active={activeRail} onSelect={onRail}>
+                  <div className="-mt-4 px-1">{status}</div>
+                </DeckRail>
+              </GlassPanel>
+              <GlassPanel
+                {...GLOBE_PANEL}
+                className="pointer-events-auto min-h-0 shrink"
+                bodyClassName="overflow-y-auto p-4"
+              >
+                <aside aria-label="You">
+                  <YouPanel />
+                </aside>
+              </GlassPanel>
+            </div>
+          ) : (
+            <div className="sticky top-16 hidden h-[calc(100dvh-4rem)] py-10 lg:block">
+              <DeckRail counts={counts} active={activeRail} onSelect={onRail}>
+                <div className="mt-auto flex flex-col gap-5">
+                  {status}
+                  <KeyHints />
+                </div>
+              </DeckRail>
+            </div>
+          )}
 
           <main
             id="deck-main"
             tabIndex={-1}
-            className="min-w-0 pt-6 pb-36 outline-none lg:pt-10 lg:pb-20"
+            className={cn(
+              'min-w-0 pt-6 pb-36 outline-none lg:pt-10 lg:pb-20',
+              immersive && 'lg:p-0',
+            )}
           >
             <h1 className="sr-only">Command Deck</h1>
             <div className="mb-8 flex flex-col gap-4 lg:hidden">
@@ -280,22 +328,44 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
               ) : view === 'markets' ? (
                 <MarketsView market={market} onOpenAsset={openAsset} />
               ) : (
-                <GlobeView onSelectAsset={(assetId) => openAsset(assetId, null)} />
+                // Shares the deck's Command Feed connection instead of opening a second one.
+                <GlobeView
+                  commands={feed.commands}
+                  lastFeedEventAt={feed.lastEventAt}
+                  onSelectAsset={(assetId) => openAsset(assetId, null)}
+                />
               )}
             </div>
           </main>
 
-          <aside
-            aria-label="You"
-            className="sticky top-16 hidden h-[calc(100dvh-4rem)] overflow-y-auto py-10 lg:block"
-          >
-            <YouPanel />
-          </aside>
+          {immersive ? null : (
+            <aside
+              aria-label="You"
+              className="sticky top-16 hidden h-[calc(100dvh-4rem)] overflow-y-auto py-10 lg:block"
+            >
+              <YouPanel />
+            </aside>
+          )}
         </div>
 
-        <div className="pb-28 lg:pb-0">
+        <div className={cn('pb-28 lg:pb-0', immersive && 'lg:hidden')}>
           <SiteFooter />
         </div>
+        {immersive ? (
+          // The page does not scroll in Globe mode on desktop: the footer (and the attribution it
+          // carries, AGENTS.md invariant 6) is a glass strip in the bottom-right corner.
+          <footer {...GLOBE_PANEL} className="fixed right-5 bottom-3 z-20 hidden lg:block">
+            <GlassPanel
+              radius={999}
+              bodyClassName="flex-row flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2"
+            >
+              <CoinGeckoAttribution />
+              <p className="text-xs text-muted-foreground">
+                Not available to US persons. Prices can move before you sign.
+              </p>
+            </GlassPanel>
+          </footer>
+        ) : null}
 
         <div className="lg:hidden">
           <DeckDock counts={counts} active={activeRail} onSelect={onRail} />
@@ -502,8 +572,11 @@ function StageSkeleton() {
 
 function GlobeSkeleton() {
   return (
-    <div data-testid="globe-skeleton" className="flex min-h-[28rem] items-center justify-center">
-      <Skeleton className="aspect-square w-full max-w-md rounded-full" />
+    <div
+      data-testid="globe-skeleton"
+      className="flex min-h-[28rem] items-center justify-center lg:fixed lg:inset-x-0 lg:top-16 lg:bottom-0"
+    >
+      <Skeleton className="aspect-square w-full max-w-md rounded-full lg:w-[min(85dvh,40rem)] lg:max-w-none" />
     </div>
   );
 }
