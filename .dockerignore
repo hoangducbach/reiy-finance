@@ -14,9 +14,13 @@
 .vscode
 .claude
 
-# Secrets: never send them to the Docker daemon
+# Secrets: never send them to the Docker daemon. Plain `.env*` only matches the context root, so
+# the `**/` forms also keep apps/web/.env.local out of the image.
 .env
 .env.*
+**/.env
+**/.env.*
+!**/.env.example
 **/*.pem
 secrets
 
