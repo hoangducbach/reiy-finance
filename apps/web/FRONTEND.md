@@ -463,12 +463,18 @@ tablist (← → Home End) that controls the `#deck-stage` tabpanel.
 | Stage and queue | `useCommandFeed` (SSE `/api/stream/commands`; live prices arrive as `upsert`s)                                      |
 | Stage chart     | `GET /api/rwa/assets/{id}/chart?days=1` plus the command's live price; two-point close → price line without history |
 | Stage safety    | `useTokenSafety` (REST, then SSE `/api/stream/safety`)                                                              |
-| Markets         | `GET /api/rwa/screener` (stocks and ETFs, top 50) joined with the feed (token, vs close, liquidity, safety)         |
+| Markets         | `GET /api/rwa/watchlist` (the hub's watchlist, top 50) joined with the feed; screener only as a fallback            |
 | You             | `GET /api/rwa/wallets/{address}/balances` and `/pnl` under `walletKeys` (invalidated after a swap)                  |
 | Globe           | `GlobeView` from `features/globe`, loaded with `next/dynamic` (`ssr: false`)                                        |
 
-Rows the feed does not watch have no token, gap or liquidity in Markets (shown as `—`, safety "At
-trade"): the BFF has no route for the hub's watchlist rows yet.
+Markets rows come from `useMarketRows`: every asset of the command hub's watchlist has its token
+(the feed's display token, else a blocked one, else the deepest pool), price, vs close,
+liquidity and safety; the feed's commands override their asset because pushes are newer. The
+watchlist query has no interval: it refetches on window focus and on Command Feed events once it
+is older than its 15 s stale time (a cold hub's `503` is retried every 5 s, three times). Only
+when the watchlist fails does the deck read `/api/rwa/screener`, whose rows have no token data
+(`—`, safety "At trade"). The Globe uses the same watchlist for vs close, price and safety of
+pins without a command.
 
 Keyboard (Commands view, off while a dialog or sheet is open and inside inputs, tabs and menus):
 J or ↓ next, K or ↑ previous, Enter the stage's primary action (Enter on a focused control keeps

@@ -1,4 +1,6 @@
 import { httpsImageUrl, type Command } from '@reiy/core';
+import type { WatchlistAsset } from '@/features/deck/api';
+import { rowToken } from '@/features/deck/markets';
 import type { ScreenerRow } from './api';
 import { HQ_LOCATIONS, hqLocationOf, type HqLocation } from './hq-locations';
 
@@ -14,7 +16,10 @@ export interface GlobeAsset {
   location: HqLocation | null;
   /** Live token price from the Command Feed, else the screener's tokenized price. */
   priceUsd: number | null;
-  /** Premium of the best token over the last NYSE close (Command Feed only). */
+  /**
+   * Premium of the best token over the last NYSE close: the Command Feed's, else the command
+   * hub's watchlist (`GET /api/rwa/watchlist`).
+   */
   premiumPct: number | null;
   /** 24h change of the tokenized price (screener), shown when there is no premium. */
   change24hPct: number | null;
@@ -26,16 +31,19 @@ export interface GlobeAsset {
 }
 
 /**
- * Merges the curated locations, the screener rows and the live commands into the globe's list:
- * every located asset (names only when the screener failed), then assets the feed names that have
- * no location. Located assets run west to east, the order the arrow keys follow.
+ * Merges the curated locations, the screener rows, the hub's watchlist and the live commands into
+ * the globe's list: every located asset (names only when the screener failed), then assets the
+ * feed names that have no location. Located assets run west to east, the order the arrow keys
+ * follow. Live commands win over the watchlist, which wins over the screener.
  */
 export function buildGlobeAssets(
   rows: readonly ScreenerRow[] | undefined,
   commands: readonly Command[],
   locations: readonly HqLocation[] = HQ_LOCATIONS,
+  watchlist: readonly WatchlistAsset[] = [],
 ): GlobeAsset[] {
   const rowById = new Map((rows ?? []).map((row) => [row.id, row]));
+  const watchById = new Map(watchlist.map((asset) => [asset.assetId, asset]));
   const commandsByAsset = new Map<string, Command[]>();
   for (const command of commands) {
     const list = commandsByAsset.get(command.assetId) ?? [];
@@ -46,12 +54,20 @@ export function buildGlobeAssets(
   const located = [...locations]
     .sort((a, b) => a.lng - b.lng)
     .map((location) =>
-      toAsset(location.assetId, location, rowById.get(location.assetId), commandsByAsset),
+      toAsset(
+        location.assetId,
+        location,
+        rowById.get(location.assetId),
+        watchById.get(location.assetId),
+        commandsByAsset,
+      ),
     );
   const knownIds = new Set(locations.map((location) => location.assetId));
   const unlocated = [...commandsByAsset.keys()]
     .filter((id) => !knownIds.has(id))
-    .map((id) => toAsset(id, hqLocationOf(id), rowById.get(id), commandsByAsset));
+    .map((id) =>
+      toAsset(id, hqLocationOf(id), rowById.get(id), watchById.get(id), commandsByAsset),
+    );
   return [...located, ...unlocated];
 }
 
@@ -59,6 +75,7 @@ function toAsset(
   id: string,
   location: HqLocation | null,
   row: ScreenerRow | undefined,
+  watched: WatchlistAsset | undefined,
   commandsByAsset: ReadonlyMap<string, Command[]>,
 ): GlobeAsset {
   const commands = commandsByAsset.get(id) ?? [];
@@ -67,6 +84,7 @@ function toAsset(
   const first = commands[0];
   const tokens = uniqueTokens(commands);
   const market = row?.tokenized_market_data ?? null;
+  const watchedToken = watched ? rowToken(watched) : null;
 
   return {
     id,
@@ -74,8 +92,11 @@ function toAsset(
     ticker: location?.ticker ?? row?.symbol?.toUpperCase() ?? tokens[0]?.symbol ?? id,
     image: httpsImageUrl(first?.assetImage) ?? httpsImageUrl(row?.image),
     location,
-    priceUsd: finite(priced?.metrics.priceUsd) ?? finite(market?.current_price),
-    premiumPct: finite(premium?.metrics.premiumPct),
+    priceUsd:
+      finite(priced?.metrics.priceUsd) ??
+      finite(watchedToken?.priceUsd) ??
+      finite(market?.current_price),
+    premiumPct: finite(premium?.metrics.premiumPct) ?? finite(watchedToken?.premiumPct),
     change24hPct: finite(market?.price_change_percentage_24h),
     tokens,
     hasCommand: commands.length > 0,
@@ -84,7 +105,11 @@ function toAsset(
       : // The feed drops blocked tokens from every other command type (spec §8.1).
         commands.length > 0
         ? 'ok'
-        : 'unknown',
+        : watchedToken?.safety
+          ? watchedToken.safety.tradable
+            ? 'ok'
+            : 'alert'
+          : 'unknown',
   };
 }
 

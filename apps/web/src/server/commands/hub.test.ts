@@ -306,6 +306,95 @@ describe('command hub: lifecycle', () => {
   });
 });
 
+describe('command hub: watchlist reads', () => {
+  it('starts a cold hub, reads the whole watchlist from memory and keeps it warm for the lease', async () => {
+    const { hub, coingecko } = setup({ settings: { watchlistLeaseMs: 30_000 } });
+    const view = await hub.readWatchlist();
+
+    expect(view).toMatchObject({
+      session: 'REGULAR',
+      updatedAtMs: REGULAR_SESSION_MS,
+      assets: [
+        {
+          assetId: ASSET_ID,
+          ticker: 'NVDA',
+          reference: { closeUsd: 100, date: '2026-12-08' },
+          tokens: [
+            { mint: NVDAX, priceUsd: 99, reserveUsd: 1_000_000, safety: { canTrade: true } },
+            { mint: NVDAON, priceUsd: 100, reserveUsd: 2_000_000, safety: { canTrade: true } },
+          ],
+        },
+      ],
+    });
+    expect(hub.stats).toMatchObject({ running: true, listeners: 0 });
+    const marketCalls = coingecko.rwaMarkets.mock.calls.length;
+
+    // A warm read makes no upstream call and extends the lease.
+    await vi.advanceTimersByTimeAsync(20_000);
+    await hub.readWatchlist();
+    expect(coingecko.rwaMarkets).toHaveBeenCalledTimes(marketCalls);
+    expect(coingecko.onchainTokenPrices).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(hub.stats.running).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(hub.stats.running).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('follows live prices and safety between refreshes', async () => {
+    const { hub, priceHub, safetyHub } = setup();
+    const sub = await hub.subscribe(recorder().listener);
+    priceHub.push(NVDAX, 98.5);
+    safetyHub.push(pausedReport(NVDAON));
+
+    const view = await hub.readWatchlist();
+    expect(view?.assets[0]?.tokens).toMatchObject([
+      { mint: NVDAX, priceUsd: 98.5 },
+      { mint: NVDAON, safety: { canTrade: false, blockReason: 'MINT_PAUSED_BY_ISSUER' } },
+    ]);
+    sub.unsubscribe();
+    // The read's lease still holds the hub after the last stream subscriber left.
+    expect(hub.stats.running).toBe(true);
+    hub.close();
+    expect(hub.stats.running).toBe(false);
+  });
+
+  it('resolves null when the first evaluation takes longer than readyTimeoutMs', async () => {
+    const { hub, coingecko } = setup({ settings: { readyTimeoutMs: 1_000 } });
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const rwaMarkets = coingecko.rwaMarkets.getMockImplementation()!;
+    coingecko.rwaMarkets.mockImplementation(async (params) => {
+      await gate;
+      return rwaMarkets(params);
+    });
+
+    const pending = hub.readWatchlist();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await pending).toBeNull();
+
+    release();
+    await vi.advanceTimersByTimeAsync(300);
+    expect((await hub.readWatchlist())?.assets.map((a) => a.assetId)).toEqual([ASSET_ID]);
+    hub.close();
+  });
+
+  it('leaves the devnet demo asset out', async () => {
+    const { hub } = setup({ demoReport: safeReport(DEMO_MINT) });
+    const sub = await hub.subscribe(recorder().listener);
+    expect(sub.snapshot[0]?.assetId).toBe(DEMO_ASSET_ID);
+    expect((await hub.readWatchlist())?.assets.map((a) => a.assetId)).toEqual([ASSET_ID]);
+    hub.close();
+  });
+
+  it('rejects reads after close', async () => {
+    const { hub } = setup();
+    hub.close();
+    await expect(hub.readWatchlist()).rejects.toThrow('closed');
+  });
+});
+
 describe('command hub: wallet overlays', () => {
   const held = { [TAKER]: { [NVDAON]: ['2', '90'] as [string, string] } };
 

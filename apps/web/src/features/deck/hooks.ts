@@ -1,8 +1,11 @@
 'use client';
 
+import type { Command } from '@reiy/core';
 import { useQuery } from '@tanstack/react-query';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { isBffError } from '@/lib/api';
+import { shouldRetryQuery } from '@/lib/query-client';
 import { walletKeys } from '@/features/wallet/api';
 import {
   CHART_STALE_MS,
@@ -11,8 +14,12 @@ import {
   fetchScreener,
   fetchWalletBalances,
   fetchWalletPnl,
+  fetchWatchlist,
   SCREENER_STALE_MS,
+  WATCHLIST_RETRY_DELAY_MS,
+  WATCHLIST_STALE_MS,
 } from './api';
+import { buildMarketRows, type MarketRow } from './markets';
 import { parseDeckView, deckViewQuery, type DeckView } from './view';
 import { summarizeWallet, type WalletSummary } from './wallet-summary';
 
@@ -39,6 +46,79 @@ export function useScreener(enabled = true) {
     staleTime: SCREENER_STALE_MS,
     enabled,
   });
+}
+
+/** A cold command hub answers 503 until its first evaluation: wait it out a few times. */
+function retryWatchlist(failureCount: number, error: unknown): boolean {
+  if (isBffError(error) && error.status === 503) return failureCount < 3;
+  return shouldRetryQuery(failureCount, error);
+}
+
+/**
+ * The command hub's watchlist. No interval: it is refetched on window focus and when the
+ * Command Feed stream reports an event (`lastFeedEventAt`), at most once per stale window, so the
+ * rows the feed does not push stay close to the hub without polling.
+ */
+export function useWatchlist(lastFeedEventAt: number | null) {
+  const query = useQuery({
+    queryKey: deckKeys.watchlist(),
+    queryFn: ({ signal }) => fetchWatchlist({ signal }),
+    staleTime: WATCHLIST_STALE_MS,
+    refetchOnWindowFocus: true,
+    retry: retryWatchlist,
+    retryDelay: WATCHLIST_RETRY_DELAY_MS,
+  });
+  const latest = useRef(query);
+  useEffect(() => {
+    latest.current = query;
+  });
+  // Only a new feed event triggers a check; the query state is read at that moment.
+  useEffect(() => {
+    const { refetch, dataUpdatedAt, isFetching, isSuccess } = latest.current;
+    if (lastFeedEventAt === null || !isSuccess || isFetching) return;
+    if (lastFeedEventAt - dataUpdatedAt >= WATCHLIST_STALE_MS) void refetch();
+  }, [lastFeedEventAt]);
+  return query;
+}
+
+export interface MarketRowsQuery {
+  rows: MarketRow[];
+  isPending: boolean;
+  isError: boolean;
+  refetch: () => void;
+}
+
+/**
+ * Rows of the Markets view: the watchlist joined with the live feed. The screener is read only
+ * when the watchlist failed, as a fallback without token data.
+ */
+export function useMarketRows(
+  commands: readonly Command[],
+  lastFeedEventAt: number | null,
+): MarketRowsQuery {
+  const watchlist = useWatchlist(lastFeedEventAt);
+  const screener = useScreener(watchlist.isError);
+  const rows = useMemo(
+    () =>
+      buildMarketRows(
+        { watchlist: watchlist.data?.assets ?? null, screener: screener.data ?? null },
+        commands,
+      ),
+    [watchlist.data, screener.data, commands],
+  );
+  const { refetch: refetchWatchlist, isError: watchlistFailed } = watchlist;
+  const { refetch: refetchScreener } = screener;
+  const refetch = useCallback(() => {
+    void refetchWatchlist();
+    // `refetch` ignores `enabled`: ask the fallback only while it is in use.
+    if (watchlistFailed) void refetchScreener();
+  }, [refetchWatchlist, refetchScreener, watchlistFailed]);
+  return {
+    rows,
+    isPending: watchlist.isPending || (watchlist.isError && screener.isPending),
+    isError: watchlist.isError && screener.isError,
+    refetch,
+  };
 }
 
 /** One day of history for the stage chart; live points come from the feed's own updates. */

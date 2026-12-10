@@ -49,12 +49,63 @@ frontend.
 | `GET /api/rwa/tokens/prices?mints=a,b,c`                              | `/onchain/simple/.../token_price`     | up to 100 mints, attribution                    |
 | `GET /api/rwa/wallets/{address}/balances`                             | `/onchain/wallets/{address}/balances` | `networks=solana` only, attribution             |
 | `GET /api/rwa/wallets/{address}/pnl`                                  | `/onchain/wallets/{address}/pnl`      | `networks=solana` only, attribution             |
+| `GET /api/rwa/watchlist`                                              | command hub memory (see below)        | attribution, `s-maxage=15`                      |
 
 `GET /api/rwa/issuers/{id}` returns only what an issuer badge needs, not the upstream token list
 (hundreds of tokens for xStocks): `{ data: { id: string, name: string, image: string | null } }`.
 `image` is the issuer logo (`image.small`, then `thumb`, then `large`) when it is an absolute
 `https:` URL, else `null`. `id` must be a slug (`400 BAD_REQUEST` otherwise); an unknown issuer is
 `404 NOT_FOUND`. Cached like `/rwas/issuers/{id}` (300 s).
+
+`GET /api/rwa/watchlist` (no params) returns the command hub's whole watchlist (see "Commands
+(Command Feed)") as the hub holds it in memory: the same prices (live ticks first), DEX reserves,
+NYSE closes and Token2022SafetyGuard reports the feed is evaluated on, for every watched asset,
+not only those with a command.
+
+```ts
+interface WatchlistData {
+  updatedAt: string; // ISO time of the hub's last evaluation
+  session: 'REGULAR' | 'PRE_MARKET' | 'AFTER_HOURS' | 'CLOSED';
+  assets: {
+    assetId: string; // CoinGecko RWA id
+    assetName: string;
+    ticker: string; // e.g. "NVDA"
+    assetImage: string | null; // https logo, as in Command.assetImage
+    reference: { closeUsd: number; date: string } | null; // NYSE close (end of day only)
+    displayMint: string | null; // the token the feed would show (core bestDisplayToken)
+    tokens: {
+      mint: string;
+      symbol: string;
+      issuerId: string | null;
+      priceUsd: number | null;
+      reserveUsd: number | null;
+      premiumPct: number | null; // % vs reference.closeUsd (core premiumPct), null when unknown
+      safety: {
+        tradable: boolean;
+        blockedReason: 'MINT_PAUSED_BY_ISSUER' | 'MULTIPLIER_TRANSITION_WINDOW' | null;
+        isPaused: boolean;
+        inMultiplierTransitionWindow: boolean;
+        isToken2022: boolean;
+        permanentDelegate: string | null;
+        transferHookProgramId: string | null;
+      } | null; // null while unknown, which never counts as tradable
+    }[];
+  }[];
+}
+```
+
+- `200 { data: WatchlistData, attribution }`, `Cache-Control: public, max-age=0, s-maxage=15`.
+  Assets keep the hub's order (tokenized market cap, descending).
+- No upstream call while the hub runs. A read starts a stopped hub and keeps it running for 60 s
+  after the last read (`watchlistLeaseMs`), so reads without a stream client stay warm too.
+- Cold hub: the read waits up to 5 s (`readyTimeoutMs`) for the first evaluation, then answers
+  `503 UPSTREAM_ERROR` ("The watchlist is still loading") with `Retry-After: 5` and
+  `Cache-Control: no-store`. It never returns a silently empty list for a hub that has not
+  loaded; an empty `assets` means the watchlist itself is empty (for example CoinGecko failed on
+  the first load).
+- The devnet demo asset is not part of it (it stays feed-only).
+- Live changes still arrive through `/api/stream/commands`; clients refetch this route on window
+  focus and after feed updates, never on a timer.
 
 Images: every logo the BFF puts in its own fields (`image` above, `Command.assetImage`) is an
 absolute `https:` URL or `null`; anything else from upstream is dropped. `GET /api/rwa/assets/{id}`

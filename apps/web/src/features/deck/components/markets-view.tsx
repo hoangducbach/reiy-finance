@@ -1,6 +1,5 @@
 'use client';
 
-import type { Command } from '@reiy/core';
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -8,7 +7,7 @@ import {
   ShieldCheck,
   ShieldQuestion,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { GlassControl } from '@/components/glass';
 import { Premium } from '@/components/premium';
 import { Button } from '@/components/ui/button';
@@ -17,9 +16,8 @@ import { AssetTokenLogo } from '@/features/assets/components/asset-token-logo';
 import { formatCompactUsd } from '@/features/market/format';
 import { formatPct, formatUsd } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { useScreener } from '../hooks';
+import type { MarketRowsQuery } from '../hooks';
 import {
-  buildMarketRows,
   filterMarketRows,
   MARKET_TAB_LABELS,
   MARKET_TABS,
@@ -29,23 +27,20 @@ import {
 import { MICRO_LABEL } from './command-stage';
 
 export interface MarketsViewProps {
-  commands: readonly Command[];
+  /** `useMarketRows`: the hub's watchlist joined with the live feed. */
+  market: MarketRowsQuery;
   onOpenAsset: (assetId: string, mint: string | null) => void;
 }
 
 /**
  * Prism-style market table: pill filters, a heat strip of the gaps to the NYSE close (number in
  * every tile, so colour is never the only signal) and a clean table with stacked logos. Rows are
- * the screener's listed stocks and ETFs, joined with the live feed for token, gap, liquidity and
- * safety.
+ * the command hub's watchlist (token, price, gap, liquidity and safety for every asset), with the
+ * live feed's pushes on top.
  */
-export function MarketsView({ commands, onOpenAsset }: MarketsViewProps) {
-  const screener = useScreener();
+export function MarketsView({ market, onOpenAsset }: MarketsViewProps) {
   const [tab, setTab] = useState<MarketTab>('all');
-  const rows = useMemo(
-    () => buildMarketRows(screener.data ?? [], commands),
-    [screener.data, commands],
-  );
+  const { rows } = market;
   const visible = filterMarketRows(rows, tab);
   const gaps = rows
     .filter((row) => row.premiumPct !== null)
@@ -86,7 +81,7 @@ export function MarketsView({ commands, onOpenAsset }: MarketsViewProps) {
                       pressed ? 'text-primary-foreground/75' : 'text-muted-foreground',
                     )}
                   >
-                    {screener.isPending ? '–' : count}
+                    {market.isPending ? '–' : count}
                   </span>
                 </button>
               );
@@ -97,7 +92,7 @@ export function MarketsView({ commands, onOpenAsset }: MarketsViewProps) {
 
       {gaps.length > 0 ? <HeatStrip rows={gaps} onOpenAsset={onOpenAsset} /> : null}
 
-      {screener.isError ? (
+      {market.isError ? (
         <div
           role="alert"
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-4 text-sm text-muted-foreground"
@@ -105,7 +100,7 @@ export function MarketsView({ commands, onOpenAsset }: MarketsViewProps) {
           Market data is unavailable right now.
           <Button
             variant="outline"
-            onClick={() => void screener.refetch()}
+            onClick={market.refetch}
             className="h-11 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             Try again
@@ -114,7 +109,7 @@ export function MarketsView({ commands, onOpenAsset }: MarketsViewProps) {
       ) : (
         <MarketTable
           rows={visible}
-          loading={screener.isPending}
+          loading={market.isPending}
           tab={tab}
           onOpenAsset={onOpenAsset}
         />

@@ -511,6 +511,9 @@ CoinGecko Long Tail Consumer Apps brief: a clear answer without jargon or ten-ta
   subscription are read together with `getMultipleAccountsInfo` (at most 100 mints per request,
   one request per refresh in practice), and live `accountSubscribe` subscriptions open with
   bounded concurrency (3 at a time, each with its first `getAccountInfo` read).
+- `GET /api/rwa/watchlist` serves this whole universe from the hub's memory (price, reserve,
+  premium vs the NYSE close, safety per token), so the Markets view covers every watched asset,
+  not only those with a command; live changes still come from the commands stream.
 
 ### 8.3. Command types (MVP)
 

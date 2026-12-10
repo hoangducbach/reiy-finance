@@ -15,6 +15,7 @@ import { GlobeStage } from '@/components/three/globe-stage';
 import { SMALL_SCREEN_QUERY } from '@/components/three/use-three-gate';
 import { FROSTED_PANEL } from '@/components/glass';
 import { useCommandFeed } from '@/features/commands/hooks';
+import { useWatchlist } from '@/features/deck/hooks';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { formatPct, formatUsd } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -41,6 +42,8 @@ export interface GlobeViewProps {
    * without them the globe opens its own (shared feed).
    */
   commands?: readonly Command[];
+  /** Time of the last event on that feed; refreshes the watchlist (vs close for every pin). */
+  lastFeedEventAt?: number | null;
   className?: string;
 }
 
@@ -54,7 +57,7 @@ export function GlobeView(props: GlobeViewProps) {
 
 function GlobeWithOwnFeed(props: GlobeViewProps) {
   const feed = useCommandFeed(null);
-  return <GlobeExperience {...props} commands={feed.commands} />;
+  return <GlobeExperience {...props} commands={feed.commands} lastFeedEventAt={feed.lastEventAt} />;
 }
 
 /** How long a card stays after the pointer leaves its pin, so the pointer can reach it. */
@@ -66,13 +69,15 @@ function GlobeExperience({
   onSelectAsset,
   onBuyAsset,
   commands,
+  lastFeedEventAt,
   className,
 }: GlobeViewProps & { commands: readonly Command[] }) {
   const screener = useGlobeScreener();
+  const watchlist = useWatchlist(lastFeedEventAt ?? null);
   const dots = useGlobeDots(true);
   const assets = useMemo(
-    () => buildGlobeAssets(screener.data, commands),
-    [screener.data, commands],
+    () => buildGlobeAssets(screener.data, commands, undefined, watchlist.data?.assets),
+    [screener.data, commands, watchlist.data],
   );
   const pinned = useMemo(() => assets.filter((asset) => asset.location !== null), [assets]);
   const pins = useStablePins(pinned);

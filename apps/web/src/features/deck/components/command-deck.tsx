@@ -26,8 +26,7 @@ import { isTradableAsset, type TradeRequest } from '@/features/trade/api';
 import { TradeDialog } from '@/features/trade/components/trade-dialog';
 import { useTradeFlow } from '@/features/trade/use-trade-flow';
 import { useWalletSession } from '@/features/wallet/wallet-session';
-import { useDeckKeyboard, useDeckView, useScreener, useWalletSummary } from '../hooks';
-import { buildMarketRows } from '../markets';
+import { useDeckKeyboard, useDeckView, useMarketRows, useWalletSummary } from '../hooks';
 import { resolveSelection, stepSelection } from '../selection';
 import { DECK_VIEW_LABELS } from '../view';
 import { CommandQueue, LAYOUT_SPRING } from './command-queue';
@@ -60,7 +59,7 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
   const feed = useCommandFeed(session.address, { createEventSource });
   const [view, setView] = useDeckView();
   const sheet = useAssetSheetParams();
-  const screener = useScreener();
+  const market = useMarketRows(feed.commands, feed.lastEventAt);
   const signedIn = session.status === 'signed-in' && session.address !== null;
   const wallet = useWalletSummary(signedIn ? session.address : null);
 
@@ -154,14 +153,10 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
     },
   });
 
-  const rows = useMemo(
-    () => buildMarketRows(screener.data ?? [], feed.commands),
-    [screener.data, feed.commands],
-  );
   const alerts = feed.commands.filter((command) => command.severity === 'warning').length;
   const counts: Record<RailItem, number | null> = {
     commands: feed.loaded ? feed.commands.length : null,
-    watchlist: screener.data ? rows.length : null,
+    watchlist: market.isPending || market.isError ? null : market.rows.length,
     holdings: wallet.summary ? wallet.summary.holdings.length : null,
     alerts: feed.loaded ? alerts : null,
   };
@@ -283,7 +278,7 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
                   onShowAll={() => setFilter('all')}
                 />
               ) : view === 'markets' ? (
-                <MarketsView commands={feed.commands} onOpenAsset={openAsset} />
+                <MarketsView market={market} onOpenAsset={openAsset} />
               ) : (
                 <GlobeView onSelectAsset={(assetId) => openAsset(assetId, null)} />
               )}

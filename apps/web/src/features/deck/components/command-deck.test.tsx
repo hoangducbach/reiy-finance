@@ -150,7 +150,67 @@ const SCREENER = [
   { id: 'gold', asset_type: 'commodity', name: 'Gold', symbol: 'xau', image: null },
 ];
 
+const SAFE = {
+  tradable: true,
+  blockedReason: null,
+  isPaused: false,
+  inMultiplierTransitionWindow: false,
+  isToken2022: true,
+  permanentDelegate: null,
+  transferHookProgramId: null,
+};
+
+const watchToken = (mint: string, symbol: string, overrides: object = {}) => ({
+  mint,
+  symbol,
+  issuerId: 'xstocks-ecosystem',
+  priceUsd: 100,
+  reserveUsd: 1_000_000,
+  premiumPct: 0,
+  safety: SAFE,
+  ...overrides,
+});
+
+const watchAsset = (assetId: string, assetName: string, ticker: string, token: object) => ({
+  assetId,
+  assetName,
+  ticker,
+  assetImage: null,
+  reference: { closeUsd: 100, date: '2026-12-08' },
+  displayMint: (token as { mint: string }).mint,
+  tokens: [token],
+});
+
+/** The hub's watchlist: NVIDIA has no command, yet its row is complete. */
+const WATCHLIST = {
+  updatedAt: '2026-12-08T16:00:00.000Z',
+  session: 'REGULAR',
+  assets: [
+    watchAsset('sp500-tokenized-etf', 'S&P 500 ETF', 'SPY', watchToken(buy.token.mint, 'SPYX')),
+    watchAsset('paused-corp', 'Paused Corp', 'PAUS', watchToken(alert.token.mint, 'PAUSX')),
+    watchAsset('tesla', 'Tesla', 'TSLA', watchToken(gap.token.mint, 'TSLAX')),
+    watchAsset(
+      'nvidia',
+      'NVIDIA',
+      'NVDA',
+      watchToken('NVDAx11111111111111111111111111111111111111', 'NVDAX', {
+        priceUsd: 180.5,
+        premiumPct: -0.4,
+        reserveUsd: 2_500_000,
+      }),
+    ),
+  ],
+};
+
+/** Set by a test to make `GET /api/rwa/watchlist` fail (no retry: a 4xx). */
+const routeState = { watchlistFails: false };
+
 function fetchRoutes(url: string): Response {
+  if (url.startsWith('/api/rwa/watchlist')) {
+    return routeState.watchlistFails
+      ? Response.json({ error: { code: 'NOT_FOUND', message: 'x' } }, { status: 404 })
+      : Response.json({ data: WATCHLIST, attribution: 'Powered by CoinGecko API' });
+  }
   if (url.startsWith('/api/rwa/screener')) return Response.json({ data: SCREENER });
   if (url.endsWith('/balances')) {
     return Response.json({
@@ -235,6 +295,7 @@ beforeEach(() => {
   motionPrefs.reduced = false;
   MotionGlobalConfig.skipAnimations = true;
   FakeEventSource.instances = [];
+  routeState.watchlistFails = false;
   nav.reset();
   nav.push.mockClear();
   nav.replace.mockClear();
@@ -288,14 +349,13 @@ describe('CommandDeck', () => {
     );
   });
 
-  it('shows the rail counts from the feed, the screener and the wallet', async () => {
+  it('shows the rail counts from the feed, the watchlist and the wallet', async () => {
     await renderDeck({ ...UNAVAILABLE_WALLET_SESSION, status: 'signed-in', address: WALLET });
     emit('snapshot', { commands: [buy, alert, gap] });
 
     const rail = screen.getAllByRole('navigation', { name: 'Deck sections' })[0]!;
     expect(within(rail).getByRole('button', { name: 'Commands, 3' })).toBeTruthy();
     expect(within(rail).getByRole('button', { name: 'Alerts, 1' })).toBeTruthy();
-    // Stocks and ETFs only: Gold is not listed.
     await waitFor(() =>
       expect(within(rail).getByRole('button', { name: 'Watchlist, 4' })).toBeTruthy(),
     );
@@ -436,6 +496,16 @@ describe('CommandDeck', () => {
     await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(5));
     const filters = screen.getByRole('group', { name: 'Filter markets' });
 
+    // NVIDIA has no command, yet the watchlist gives it a token, price, gap and safety.
+    const nvidiaRow = within(table).getByRole('button', { name: 'NVIDIA' }).closest('tr')!;
+    expect(nvidiaRow.textContent).toContain('NVDAX');
+    expect(nvidiaRow.textContent).toContain('$180.50');
+    expect(within(nvidiaRow).getByText('Clear')).toBeTruthy();
+    expect(within(table).queryByText('At trade')).toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/rwa/screener'))).toBe(
+      false,
+    );
+
     await user.click(within(filters).getByRole('button', { name: /^Discount/ }));
     expect(
       within(filters)
@@ -447,7 +517,7 @@ describe('CommandDeck', () => {
         .getAllByRole('row')
         .slice(1)
         .map((row) => row.textContent),
-    ).toEqual([expect.stringContaining('S&P 500 ETF')]);
+    ).toEqual([expect.stringContaining('S&P 500 ETF'), expect.stringContaining('NVIDIA')]);
 
     await user.click(within(filters).getByRole('button', { name: /^Blocked/ }));
     const blocked = within(table).getAllByRole('row').slice(1);
@@ -465,7 +535,47 @@ describe('CommandDeck', () => {
 
     await user.click(within(filters).getByRole('button', { name: /^All/ }));
     await user.click(within(table).getByRole('button', { name: 'NVIDIA' }));
-    expect(nav.push).toHaveBeenCalledWith('/app?view=markets&asset=nvidia', { scroll: false });
+    // The row knows its token now, so the sheet opens on it.
+    expect(nav.push).toHaveBeenCalledWith(
+      '/app?view=markets&asset=nvidia&mint=NVDAx11111111111111111111111111111111111111',
+      { scroll: false },
+    );
+  });
+
+  it('falls back to the screener when the watchlist is unavailable', async () => {
+    routeState.watchlistFails = true;
+    nav.reset('view=markets');
+    await renderDeck();
+    emit('snapshot', { commands: [buy, alert, gap] });
+
+    const table = await screen.findByRole('table');
+    // Stocks and ETFs only: Gold is not listed.
+    await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(5));
+    const nvidiaRow = within(table).getByRole('button', { name: 'NVIDIA' }).closest('tr')!;
+    expect(within(nvidiaRow).getByText('At trade')).toBeTruthy();
+  });
+
+  it('refetches the watchlist on feed events once it is stale, never on a timer', async () => {
+    nav.reset('view=markets');
+    await renderDeck();
+    const watchlistCalls = () =>
+      fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/rwa/watchlist')).length;
+    emit('snapshot', { commands: [buy] });
+    await screen.findByRole('button', { name: 'NVIDIA' });
+    expect(watchlistCalls()).toBe(1);
+
+    // A feed event inside the 15 s stale window changes nothing.
+    emit('upsert', { command: { ...buy, title: 'changed' } });
+    expect(watchlistCalls()).toBe(1);
+
+    const later = Date.now() + 16_000;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+    try {
+      emit('upsert', { command: { ...buy, title: 'changed again' } });
+      await waitFor(() => expect(watchlistCalls()).toBe(2));
+    } finally {
+      vi.mocked(Date.now).mockRestore();
+    }
   });
 
   it('asks to connect a wallet when signed out', async () => {

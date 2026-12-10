@@ -16,6 +16,7 @@ import * as tokenSafetyRoute from '@/app/api/rwa/tokens/[mint]/safety/route';
 import * as tokenPricesRoute from '@/app/api/rwa/tokens/prices/route';
 import * as walletBalancesRoute from '@/app/api/rwa/wallets/[address]/balances/route';
 import * as walletPnlRoute from '@/app/api/rwa/wallets/[address]/pnl/route';
+import * as watchlistRoute from '@/app/api/rwa/watchlist/route';
 import { MINT, WALLET, fakeCoinGecko, get, readJson } from './testing';
 
 const getServerDeps = vi.hoisted(() => vi.fn<() => ServerDeps>());
@@ -56,6 +57,7 @@ describe('route modules', () => {
     tokenPricesRoute,
     walletBalancesRoute,
     walletPnlRoute,
+    watchlistRoute,
     referencePriceRoute,
   ])('route %# is dynamic and runs on Node', (route) => {
     expect(route.dynamic).toBe('force-dynamic');

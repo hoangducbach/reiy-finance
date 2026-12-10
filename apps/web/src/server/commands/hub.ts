@@ -52,6 +52,11 @@ export interface CommandHubSettings {
   maxLiveSafety: number;
   /** Most wallets with a personal overlay; further wallets get the shared feed. */
   maxWalletOverlays: number;
+  /**
+   * A watchlist read (`readWatchlist`) keeps the hub running this long without stream
+   * subscribers, so repeated reads share one warm hub instead of reloading every upstream.
+   */
+  watchlistLeaseMs: number;
 }
 
 export const COMMAND_HUB_DEFAULTS: Readonly<CommandHubSettings> = Object.freeze({
@@ -62,6 +67,7 @@ export const COMMAND_HUB_DEFAULTS: Readonly<CommandHubSettings> = Object.freeze(
   readyTimeoutMs: 5_000,
   maxLiveSafety: 40,
   maxWalletOverlays: 200,
+  watchlistLeaseMs: 60_000,
 });
 
 /**
@@ -87,6 +93,14 @@ export interface CommandAssetView {
   session: MarketSessionState;
 }
 
+/** The hub's whole watchlist as last evaluated (the devnet demo asset is not part of it). */
+export interface CommandWatchlistView {
+  assets: AssetSnapshot[];
+  session: MarketSessionState;
+  /** Epoch milliseconds of the hub's last evaluation of its inputs. */
+  updatedAtMs: number;
+}
+
 export interface CommandHubStats {
   running: boolean;
   listeners: number;
@@ -106,6 +120,12 @@ export interface CommandHub {
   ): Promise<CommandSubscription>;
   /** The hub's current snapshot of one watchlist asset; `null` when cold or not watched. */
   peekAsset(assetId: string): CommandAssetView | null;
+  /**
+   * The current watchlist with prices, reserves, NYSE closes and safety, from memory. A cold hub
+   * is started and kept running for `watchlistLeaseMs` after the last read; the read waits at
+   * most `readyTimeoutMs` for the first evaluation and resolves `null` if it is not done by then.
+   */
+  readWatchlist(): Promise<CommandWatchlistView | null>;
   readonly stats: CommandHubStats;
   /** Stops everything for good. For tests and hot reloads. */
   close(): void;
@@ -179,7 +199,8 @@ function setOrDelete(map: Map<string, number>, key: string, value: number | null
 
 /**
  * The Command Feed engine (spec §8): one per server process, shared by every SSE client. Started
- * by the first subscriber and stopped when the last one leaves.
+ * by the first subscriber (or watchlist read) and stopped when the last one leaves and no
+ * watchlist lease holds it.
  *
  * Inputs: the watchlist and the CoinGecko REST prices, DEX reserves and reference closes
  * (refreshed every `refreshMs`), live prices from the price hub, and safety reports (live from
@@ -212,6 +233,9 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
   let refreshTimer: ReturnType<typeof setInterval> | undefined;
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
   let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Set while a watchlist read holds the hub running without stream subscribers. */
+  let leaseTimer: ReturnType<typeof setTimeout> | undefined;
+  let evaluatedAtMs = 0;
 
   let watchlist: WatchlistAsset[] = [];
   let assetOfMint = new Map<string, string>();
@@ -302,6 +326,7 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
   function evaluate(): void {
     if (!running || !loaded) return;
     const nowMs = now();
+    evaluatedAtMs = nowMs;
     const session = classifyMarketSession(new Date(nowMs));
     const assets = watchlist.map(buildAsset);
     if (demo) assets.unshift(demoAssetSnapshot(demo.settings, demoSafety, nowMs));
@@ -539,11 +564,12 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
     running = false;
     loaded = false;
     generation += 1;
-    for (const timer of [debounceTimer, expiryTimer]) {
+    for (const timer of [debounceTimer, expiryTimer, leaseTimer]) {
       if (timer !== undefined) clearTimeout(timer);
     }
     if (refreshTimer !== undefined) clearInterval(refreshTimer);
-    debounceTimer = expiryTimer = refreshTimer = undefined;
+    debounceTimer = expiryTimer = refreshTimer = leaseTimer = undefined;
+    evaluatedAtMs = 0;
     priceSubscription?.unsubscribe();
     priceSubscription = null;
     priceMintsKey = '';
@@ -594,6 +620,21 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
     return count;
   }
 
+  /** Stops the hub once nothing holds it: no stream subscriber and no watchlist lease. */
+  function stopIfIdle(): void {
+    if (running && listenerCount() === 0 && leaseTimer === undefined) stop();
+  }
+
+  function lease(): void {
+    if (!running) start();
+    if (leaseTimer !== undefined) clearTimeout(leaseTimer);
+    leaseTimer = setTimeout(() => {
+      leaseTimer = undefined;
+      stopIfIdle();
+    }, cfg.watchlistLeaseMs);
+    unref(leaseTimer);
+  }
+
   async function waitAtMost(promise: Promise<void>, ms: number): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<void>((resolve) => {
@@ -624,7 +665,7 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
         active = false;
         feed.listeners.delete(registration);
         if (overlay !== null && overlay.listeners.size === 0) releaseOverlay(overlay);
-        if (running && listenerCount() === 0) stop();
+        stopIfIdle();
       };
 
       await waitAtMost(overlay?.ready ?? ready, cfg.readyTimeoutMs);
@@ -638,6 +679,19 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
       const asset = watchlist.find((candidate) => candidate.assetId === assetId);
       if (asset === undefined) return null;
       return { asset: buildAsset(asset), session: classifyMarketSession(new Date(now())) };
+    },
+
+    async readWatchlist() {
+      if (closed) throw new Error('the command hub is closed');
+      lease();
+      if (!loaded) await waitAtMost(ready, cfg.readyTimeoutMs);
+      if (!running || !loaded) return null;
+      const nowMs = now();
+      return {
+        assets: watchlist.map(buildAsset),
+        session: classifyMarketSession(new Date(nowMs)),
+        updatedAtMs: evaluatedAtMs || nowMs,
+      };
     },
 
     get stats() {
