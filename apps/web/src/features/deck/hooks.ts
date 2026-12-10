@@ -1,6 +1,6 @@
 'use client';
 
-import type { Command } from '@reiy/core';
+import type { Command, MarketSessionState } from '@reiy/core';
 import { useQuery } from '@tanstack/react-query';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
@@ -83,6 +83,8 @@ export function useWatchlist(lastFeedEventAt: number | null) {
 
 export interface MarketRowsQuery {
   rows: MarketRow[];
+  /** NYSE session of the hub's last evaluation; `null` until the watchlist has loaded. */
+  session: MarketSessionState | null;
   isPending: boolean;
   isError: boolean;
   refetch: () => void;
@@ -115,6 +117,7 @@ export function useMarketRows(
   }, [refetchWatchlist, refetchScreener, watchlistFailed]);
   return {
     rows,
+    session: watchlist.data?.session ?? null,
     isPending: watchlist.isPending || (watchlist.isError && screener.isPending),
     isError: watchlist.isError && screener.isError,
     refetch,

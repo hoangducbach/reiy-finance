@@ -20,6 +20,9 @@ import type {
   TokenSnapshot,
 } from './types.js';
 
+/** Stale reasons that end a command inside its minimum display time. */
+const LEAVES_AT_ONCE: ReadonlySet<CommandStaleReason> = new Set(['TOKEN_BLOCKED', 'MARKET_OPEN']);
+
 interface Candidate {
   command: Command;
   /** Set for commands already in the feed. */
@@ -33,6 +36,9 @@ interface Candidate {
  * - Its trigger still holds with the exit threshold: it stays, refreshed from the snapshot.
  * - Its token became blocked (any type but `safety_alert`): it leaves at once, even inside the
  *   minimum display time. Safety overrides stability.
+ * - The NYSE regular session started (`MARKET_OPEN`, `buy_below_reference` and `off_hours_gap`):
+ *   it leaves at once too. Its gap to the previous close stops meaning a discount at the open, so
+ *   keeping it for the rest of its minimum display time would show a misleading command.
  * - Otherwise, inside {@link MIN_DISPLAY_MS}: it stays unchanged, with its last metrics.
  * - Otherwise it leaves with the stale reason.
  *
@@ -81,7 +87,7 @@ export function evaluateCommandFeed(input: CommandFeedInput): CommandFeedResult 
       });
     } else if (
       !validity.valid &&
-      validity.reason !== 'TOKEN_BLOCKED' &&
+      !LEAVES_AT_ONCE.has(validity.reason) &&
       now - entry.shownSinceMs < MIN_DISPLAY_MS
     ) {
       candidates.set(prev.id, { command: prev, shownSinceMs: entry.shownSinceMs });

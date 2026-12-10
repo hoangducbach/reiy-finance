@@ -1,6 +1,11 @@
 import { getSolanaTokens } from '@reiy/coingecko';
 import type { CoinGeckoClient, RwaDetail, SolanaRwaToken } from '@reiy/coingecko';
-import { SOLANA_USDC_MINT, UpstreamError, enforceIssuerPairConstraints } from '@reiy/core';
+import {
+  SOLANA_USDC_MINT,
+  UpstreamError,
+  displayTokenSymbol,
+  enforceIssuerPairConstraints,
+} from '@reiy/core';
 import type { TokenSafetyReport, TradeBlockReason } from '@reiy/core';
 import { JupiterHttpError } from '@reiy/jupiter';
 import type {
@@ -118,7 +123,10 @@ function blockMessage(safety: TokenSafetyReport): string {
 }
 
 function tokenSymbol(detail: RwaDetail, token: SolanaRwaToken): string {
-  return token.symbol?.trim() || detail.symbol.toUpperCase();
+  const symbol = token.symbol?.trim();
+  return symbol
+    ? displayTokenSymbol(symbol, token.issuer_details?.id ?? null)
+    : detail.symbol.toUpperCase();
 }
 
 function orderErrorMessage(order: JupiterOrder): string {

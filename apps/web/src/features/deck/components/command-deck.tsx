@@ -1,6 +1,6 @@
 'use client';
 
-import type { Command } from '@reiy/core';
+import type { Command, MarketSessionState } from '@reiy/core';
 import { Radar, RefreshCw } from 'lucide-react';
 import {
   AnimatePresence,
@@ -210,10 +210,12 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
     null;
 
   const immersive = view === 'globe';
+  // An empty feed carries no session; the watchlist read says it too.
+  const marketSession = feed.commands[0]?.metrics.session ?? market.session;
 
   const status = (
     <FeedStatus
-      session={feed.commands[0]?.metrics.session ?? null}
+      session={marketSession}
       connection={feed.connection}
       lastEventAt={feed.lastEventAt}
     />
@@ -239,7 +241,7 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
           Skip to main content
         </a>
 
-        <SiteHeader wide>
+        <SiteHeader wide fullBleed={immersive}>
           <DeckModeSwitch
             view={view}
             onChange={setView}
@@ -317,6 +319,7 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
               {view === 'commands' ? (
                 <CommandsView
                   feed={feed}
+                  session={marketSession}
                   filter={filter}
                   selected={selected}
                   queue={queue}
@@ -406,6 +409,7 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
 
 interface CommandsViewProps {
   feed: ReturnType<typeof useCommandFeed>;
+  session: MarketSessionState | null;
   filter: QueueFilter;
   selected: Command | null;
   queue: readonly Command[];
@@ -417,6 +421,7 @@ interface CommandsViewProps {
 
 function CommandsView({
   feed,
+  session,
   filter,
   selected,
   queue,
@@ -445,14 +450,24 @@ function CommandsView({
   }
   if (!feed.loaded) return <StageSkeleton />;
   if (!selected) {
+    // Buy commands compare with the NYSE previous close, so they only run while the market is
+    // closed (spec §8.3). An empty feed in the regular session is expected, and says why.
+    const marketOpen = filter === 'all' && session === 'REGULAR';
     return (
       <div className="flex flex-col items-start gap-4 py-16">
         <Radar aria-hidden="true" className="size-6 text-muted-foreground" />
         <h2 className="text-3xl font-light tracking-[-0.03em] text-balance text-foreground">
           {filter === 'alerts'
             ? 'No alerts. Every watched token can trade.'
-            : 'Nothing to act on — markets are calm.'}
+            : marketOpen
+              ? 'Nothing to act on while the US market is open.'
+              : 'Nothing to act on — markets are calm.'}
         </h2>
+        {marketOpen ? (
+          <p className="max-w-prose text-muted-foreground">
+            Buy commands appear when the US market is closed. Safety alerts appear at any time.
+          </p>
+        ) : null}
         {filter === 'alerts' ? (
           <Button
             variant="outline"

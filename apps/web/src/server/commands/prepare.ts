@@ -91,6 +91,7 @@ const STALE_MESSAGES: Readonly<Record<CommandStaleReason, string>> = {
   TOKEN_BLOCKED: 'The token is blocked by the safety check',
   NO_REFERENCE: 'The NYSE reference close is not available right now',
   TOKEN_MISSING: 'The token is no longer listed for this asset',
+  MARKET_OPEN: 'The US market is open: buy commands return when it closes',
 };
 
 /** Why a token was quoted but not chosen without shares to compare. */

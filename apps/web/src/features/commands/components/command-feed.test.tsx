@@ -199,11 +199,16 @@ describe('CommandFeed', () => {
     expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual(['/api/rwa/issuers/xstocks']);
   });
 
-  it('shows the calm empty state for an empty feed', () => {
+  it('says when buy commands appear for an empty feed', () => {
     renderFeed();
     emit('snapshot', { commands: [] });
 
-    expect(screen.getByText('Nothing to act on right now — markets are calm.')).toBeTruthy();
+    expect(screen.getByText('Nothing to act on right now.')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Buy commands appear when the US market is closed. Safety alerts appear at any time.',
+      ),
+    ).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Commands' })).toBeNull();
   });
 

@@ -72,4 +72,25 @@ describe('SiteHeader', () => {
     expect(screen.getByRole('tablist', { name: 'Deck view' })).toBeTruthy();
     expect(screen.queryByText('[ Tokenized US stocks on Solana ]')).toBeNull();
   });
+
+  it('keeps the reading width by default and the app width when wide', () => {
+    const { rerender } = render(<SiteHeader />);
+    const bar = () => screen.getByRole('banner').firstElementChild as HTMLElement;
+    expect(bar().dataset.headerLayout).toBe('reading');
+    expect(bar().className).toContain('max-w-5xl');
+
+    rerender(<SiteHeader wide />);
+    expect(bar().dataset.headerLayout).toBe('wide');
+    expect(bar().className).toContain('max-w-[1440px]');
+    expect(bar().className).not.toContain('lg:max-w-none');
+  });
+
+  it("spans the viewport on desktop with the glass panels' 20 px edge when full-bleed", () => {
+    render(<SiteHeader wide fullBleed />);
+    const bar = screen.getByRole('banner').firstElementChild as HTMLElement;
+    expect(bar.dataset.headerLayout).toBe('full-bleed');
+    expect(bar.className.split(' ')).toEqual(
+      expect.arrayContaining(['lg:max-w-none', 'lg:px-5', 'px-5', 'md:px-8']),
+    );
+  });
 });

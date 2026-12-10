@@ -137,6 +137,9 @@ export function evaluateTrigger(
       : stale('TRIGGER_GONE');
   }
 
+  // The reference is the NYSE previous close. During the regular session the stock trades live,
+  // so a gap to yesterday's close mostly means the stock itself moved today: not a discount.
+  if (session === 'REGULAR') return stale('MARKET_OPEN');
   if (asset.reference === null) return stale('NO_REFERENCE');
   if (!isDisplayEligible(token)) return stale('TRIGGER_GONE');
   const premium = premiumPct(token.priceUsd, asset.reference.closeUsd);
@@ -147,10 +150,10 @@ export function evaluateTrigger(
     return reaches(-premium, threshold) ? { valid: true } : stale('TRIGGER_GONE');
   }
 
-  // off_hours_gap
-  if (session === 'REGULAR') return stale('TRIGGER_GONE');
+  // off_hours_gap: premiums only. A discount of 1.5% is past the buy threshold too, so the buy
+  // command covers it and an asset never gets two commands for the same gap.
   const threshold = mode === 'enter' ? OFF_HOURS_ENTER_PCT : OFF_HOURS_EXIT_PCT;
-  return reaches(Math.abs(premium), threshold) ? { valid: true } : stale('TRIGGER_GONE');
+  return reaches(premium, threshold) ? { valid: true } : stale('TRIGGER_GONE');
 }
 
 const SEVERITY: Readonly<Record<CommandType, CommandSeverity>> = {

@@ -1,4 +1,4 @@
-import { premiumPct } from '@reiy/core';
+import { displayTokenSymbol, premiumPct } from '@reiy/core';
 import type { AssetSolanaToken, TokenQuote } from './api';
 
 /** One "way to own" an asset on Solana, ready to display. */
@@ -30,10 +30,14 @@ export function buildTokenOptions(
   const options = tokens.map((token) => {
     const quote = quotes[token.solanaMint];
     const priceUsd = quote?.priceUsd ?? null;
+    const issuerId = token.issuer_details?.id?.trim() || null;
+    const symbol = token.symbol?.trim();
     return {
       mint: token.solanaMint,
-      symbol: token.symbol?.trim() || token.name?.trim() || token.solanaMint.slice(0, 4),
-      issuerId: token.issuer_details?.id?.trim() || null,
+      symbol: symbol
+        ? displayTokenSymbol(symbol, issuerId)
+        : token.name?.trim() || token.solanaMint.slice(0, 4),
+      issuerId,
       issuerName: token.issuer_details?.name?.trim() || null,
       priceUsd,
       reserveUsd: quote?.reserveUsd ?? null,

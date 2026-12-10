@@ -51,6 +51,13 @@ describe('describeTradeError', () => {
     expect(
       describeTradeError(bff(409, 'COMMAND_STALE', { reason: 'TRIGGER_GONE' }), sell).message,
     ).toContain('Your gain on S&P 500 ETF');
+    expect(
+      describeTradeError(bff(409, 'COMMAND_STALE', { reason: 'MARKET_OPEN' }), buy),
+    ).toMatchObject({
+      title: 'The US market opened',
+      message:
+        'The NYSE close is no longer the latest price, so this command was withdrawn. Buy commands return when the market closes.',
+    });
   });
 
   it('ignores a malformed current command', () => {

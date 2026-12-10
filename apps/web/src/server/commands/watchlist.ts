@@ -1,5 +1,5 @@
 import { getSolanaTokens } from '@reiy/coingecko';
-import { pickImageUrl } from '@reiy/core';
+import { displayTokenSymbol, pickImageUrl } from '@reiy/core';
 import type { CoinGeckoClient, RwaAssetType, RwaDetail, RwaMarketItem } from '@reiy/coingecko';
 
 /** Assets in the Command Feed universe (spec §8.2). */
@@ -18,6 +18,7 @@ const MARKETS_PER_PAGE = 100;
 
 export interface WatchlistToken {
   mint: string;
+  /** Display symbol (`displayTokenSymbol`), e.g. `NVDAx`. */
   symbol: string;
   /** CoinGecko issuer id, e.g. `xstocks-ecosystem`. */
   issuerId: string | null;
@@ -49,10 +50,15 @@ export function toWatchlistAsset(
   for (const token of getSolanaTokens(detail)) {
     if (seen.has(token.solanaMint)) continue;
     seen.add(token.solanaMint);
+    const issuerId = token.issuer_details?.id ?? null;
+    const symbol = token.symbol?.trim();
     tokens.push({
       mint: token.solanaMint,
-      symbol: token.symbol?.trim() || token.name?.trim() || detail.symbol.toUpperCase(),
-      issuerId: token.issuer_details?.id ?? null,
+      // Normalized once here, so the feed, prepare and the watchlist route all show `NVDAx`.
+      symbol: symbol
+        ? displayTokenSymbol(symbol, issuerId)
+        : token.name?.trim() || detail.symbol.toUpperCase(),
+      issuerId,
     });
   }
   if (tokens.length === 0) return null;

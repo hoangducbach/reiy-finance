@@ -154,9 +154,9 @@ function FeedEmpty() {
         <Radar className="size-5 text-muted-foreground" />
       </StateIcon>
       <div className="flex flex-col gap-2">
-        <p className="text-lg text-foreground">Nothing to act on right now — markets are calm.</p>
+        <p className="text-lg text-foreground">Nothing to act on right now.</p>
         <p className="text-sm text-muted-foreground">
-          New commands show up here on their own when prices move.
+          Buy commands appear when the US market is closed. Safety alerts appear at any time.
         </p>
       </div>
     </div>

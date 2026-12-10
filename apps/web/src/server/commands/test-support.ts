@@ -23,6 +23,13 @@ export const TAKER = address(23);
 export const ASSET_ID = 'nvidia';
 /** Tuesday 2026-12-08 16:00 UTC: 11:00 in New York, a regular NYSE session. */
 export const REGULAR_SESSION_MS = Date.UTC(2026, 11, 8, 16, 0, 0);
+/**
+ * Tuesday 2026-12-08 13:00 UTC: 08:00 in New York, pre-market. Buy commands only run outside the
+ * regular session, so most feed tests use this clock.
+ */
+export const PRE_MARKET_MS = Date.UTC(2026, 11, 8, 13, 0, 0);
+/** Tuesday 2026-12-08 14:29 UTC: one minute before the NYSE opening bell (09:30 New York). */
+export const BEFORE_OPEN_MS = Date.UTC(2026, 11, 8, 14, 29, 0);
 
 export function safeReport(mint: string, overrides: Partial<TokenSafetyReport> = {}) {
   const report: TokenSafetyReport = {

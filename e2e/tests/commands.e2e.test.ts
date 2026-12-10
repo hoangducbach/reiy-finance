@@ -3,6 +3,10 @@
  * the S&P 500 ETF's xStock trades at $594 against a $600 NYSE close (Marketstack mock), 1% below,
  * with a $5M reserve. Paused Corp's paused mint adds a safety alert. NVIDIA trades above its
  * close, so it has no command.
+ *
+ * The server runs on the real clock, and buy commands only exist outside the NYSE regular
+ * session (spec §8.3 "Sessions"). Each test reads the session the server reports and checks the
+ * behavior of that session: the buy flow outside it, `MARKET_OPEN` during it.
  */
 import { describe, expect, it } from 'vitest';
 import { bff, expectApiError, expectNoSecrets, mock } from '../support/client';
@@ -76,7 +80,7 @@ function formatTradingDate(isoDate: string): string {
   return `${months[Number(month) - 1]} ${Number(day)}`;
 }
 
-const BUY_TITLE = `Buy ${COMMAND_FEED.name} 1.0% below the NYSE close of ${formatTradingDate(catalog.referencePrice.closeDate)}, through ${FEED_XSTOCK.symbol}`;
+const BUY_TITLE = `Buy ${COMMAND_FEED.name} 1.0% below the NYSE close of ${formatTradingDate(catalog.referencePrice.closeDate)}, through ${FEED_XSTOCK.displaySymbol}`;
 const SAFETY_ID = `safety_alert:${RWA.paused}:${PAUSED_MINT}`;
 
 /**
@@ -106,6 +110,18 @@ async function readSnapshot(path: string) {
 }
 
 /**
+ * Whether the NYSE is in its regular session now, as the server classifies it. Read from the
+ * Paused Corp safety alert, which exists in every session. Not from `GET /api/rwa/watchlist`: its
+ * lease would keep the hub (and its prices) warm into the next test file.
+ */
+async function marketOpen(): Promise<boolean> {
+  const { snapshot } = await readSnapshot('/api/stream/commands');
+  const alert = snapshot.commands.find((command) => command.id === SAFETY_ID);
+  expect(alert, 'the safety alert carries the session').toBeDefined();
+  return alert!.metrics.session === 'REGULAR';
+}
+
+/**
  * Upstream calls only `prepare` makes (asset detail, reference close, orders). The price hub of
  * a stream that is still shutting down may poll prices meanwhile, so those are not counted.
  */
@@ -127,6 +143,7 @@ function prepare(body: unknown, country?: string) {
 
 describe('GET /api/stream/commands', () => {
   it('opens with a snapshot that holds the buy command with its exact title', async () => {
+    const open = await marketOpen();
     const { response, text, snapshot } = await readSnapshot('/api/stream/commands');
 
     expect(response.status).toBe(200);
@@ -135,7 +152,22 @@ describe('GET /api/stream/commands', () => {
     expect(text.startsWith('retry: 3000\n\n')).toBe(true);
     expect(snapshot.attribution).toBe(ATTRIBUTION);
 
+    // The paused mint is only ever a safety alert, in every session; NVIDIA trades above its close.
+    expect(snapshot.commands.find((command) => command.id === SAFETY_ID)).toMatchObject({
+      type: 'safety_alert',
+      title: 'PAUSx is paused by its issuer — trading is blocked',
+      action: { kind: 'view' },
+    });
+    expect(snapshot.commands.filter((command) => command.assetId === RWA.xstock)).toEqual([]);
+
     const buy = snapshot.commands.find((command) => command.id === BUY_ID);
+    if (open) {
+      // During the regular session the previous close is not the latest price: no buy command.
+      expect(snapshot.commands.filter((command) => command.type === 'buy_below_reference')).toEqual(
+        [],
+      );
+      return;
+    }
     expect(buy).toMatchObject({
       type: 'buy_below_reference',
       assetId: COMMAND_FEED.rwa,
@@ -143,7 +175,7 @@ describe('GET /api/stream/commands', () => {
       assetImage: `https://mock-upstream.invalid/images/${COMMAND_FEED.rwa}-small.png`,
       title: BUY_TITLE,
       action: { kind: 'buy', suggestedAmountUsd: '20' },
-      token: { mint: FEED_XSTOCK.mint, symbol: FEED_XSTOCK.symbol, issuerId: 'xstocks' },
+      token: { mint: FEED_XSTOCK.mint, symbol: FEED_XSTOCK.displaySymbol, issuerId: 'xstocks' },
       metrics: {
         priceUsd: Number(FEED_XSTOCK.price),
         referenceCloseUsd: catalog.referencePrice.closes.SPY,
@@ -151,20 +183,18 @@ describe('GET /api/stream/commands', () => {
         reserveUsd: Number(FEED_XSTOCK.reserveUsd),
       },
     });
-    // The paused mint is only ever a safety alert; NVIDIA trades above its close.
-    expect(snapshot.commands.find((command) => command.id === SAFETY_ID)).toMatchObject({
-      type: 'safety_alert',
-      title: 'PAUSX is paused by its issuer — trading is blocked',
-      action: { kind: 'view' },
-    });
-    expect(snapshot.commands.filter((command) => command.assetId === RWA.xstock)).toEqual([]);
+    expect(buy?.metrics.session).not.toBe('REGULAR');
   });
 
   it('gives a wallet its own feed and reads its holdings with networks=solana', async () => {
+    const open = await marketOpen();
     const since = await mock.mark();
     const { response, snapshot } = await readSnapshot(`/api/stream/commands?wallet=${TRADER}`);
     expect(response.status).toBe(200);
-    expect(snapshot.commands.map((command) => command.id)).toContain(BUY_ID);
+    const ids = snapshot.commands.map((command) => command.id);
+    if (open) expect(ids).not.toContain(BUY_ID);
+    else expect(ids).toContain(BUY_ID);
+    expect(ids).toContain(SAFETY_ID);
 
     const walletCalls = (await mock.requests({ since, upstream: 'coingecko' })).filter((call) =>
       call.path.startsWith(`/onchain/wallets/${TRADER}/`),
@@ -182,8 +212,21 @@ describe('GET /api/stream/commands', () => {
 
 describe('POST /api/commands/prepare', () => {
   it('quotes both ETF tokens and returns the order of the one with more shares', async () => {
+    const open = await marketOpen();
     const since = await mock.mark();
     const response = await prepare({ commandId: BUY_ID, amount: '20', taker: TRADER });
+
+    if (open) {
+      // During the regular session the buy is stale before any quote: no Jupiter call.
+      expectApiError(response, 409, 'COMMAND_STALE');
+      expect(response.body.error.details).toMatchObject({
+        reason: 'MARKET_OPEN',
+        attribution: ATTRIBUTION,
+        current: { id: BUY_ID, metrics: { session: 'REGULAR' } },
+      });
+      expect((await mock.requests({ since, upstream: 'jupiter' })).length).toBe(0);
+      return;
+    }
 
     expect(response.status, response.text).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
@@ -195,12 +238,12 @@ describe('POST /api/commands/prepare', () => {
       safety: { mint: FEED_XSTOCK.mint, canTrade: true },
       chosen: {
         mint: FEED_XSTOCK.mint,
-        symbol: FEED_XSTOCK.symbol,
+        symbol: FEED_XSTOCK.displaySymbol,
         issuerId: 'xstocks',
         shares: '0.03367003',
       },
       alternatives: [{ mint: FEED_ONDO.mint, shares: '0.03358522', skipReason: null }],
-      explanation: `${FEED_XSTOCK.symbol} gives 0.3% more ${COMMAND_FEED.name} shares than ${FEED_ONDO.symbol} for $20 after fees.`,
+      explanation: `${FEED_XSTOCK.displaySymbol} gives 0.3% more ${COMMAND_FEED.name} shares than ${FEED_ONDO.displaySymbol} for $20 after fees.`,
     });
     expect(data.transaction.length).toBeGreaterThan(0);
     expect(data.alternatives[0]?.chosenAdvantagePct).toBeCloseTo(0.2525, 3);
@@ -252,6 +295,7 @@ describe('POST /api/commands/prepare', () => {
 
   // Last in the file: it moves the mock market (restored afterwards).
   it('returns 409 COMMAND_STALE once the price is back above the exit threshold', async () => {
+    const open = await marketOpen();
     // $599 against the $600 close: 0.2% below, under the 0.5% exit threshold.
     await mock.setPrice(FEED_XSTOCK.mint, '599');
     try {
@@ -264,11 +308,12 @@ describe('POST /api/commands/prepare', () => {
       }
       expectApiError(response, 409, 'COMMAND_STALE');
       expect(response.body.error.details).toMatchObject({
-        reason: 'TRIGGER_GONE',
+        // The regular session ends the command before its price is compared.
+        reason: open ? 'MARKET_OPEN' : 'TRIGGER_GONE',
         attribution: ATTRIBUTION,
         current: {
           id: BUY_ID,
-          title: `Buy ${COMMAND_FEED.name} 0.2% below the NYSE close of ${formatTradingDate(catalog.referencePrice.closeDate)}, through ${FEED_XSTOCK.symbol}`,
+          title: `Buy ${COMMAND_FEED.name} 0.2% below the NYSE close of ${formatTradingDate(catalog.referencePrice.closeDate)}, through ${FEED_XSTOCK.displaySymbol}`,
           metrics: { priceUsd: 599, referenceCloseUsd: catalog.referencePrice.closes.SPY },
         },
       });

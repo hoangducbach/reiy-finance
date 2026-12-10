@@ -34,3 +34,29 @@ export function resolveIssuer(input: string): Issuer {
   if (KNOWN_ISSUERS.has(input)) return input as KnownIssuer;
   return COINGECKO_ISSUER_IDS[input] ?? 'other';
 }
+
+/** The lowercase suffix each issuer puts after the stock ticker in its token symbols. */
+const ISSUER_SYMBOL_SUFFIX: Readonly<Partial<Record<Issuer, string>>> = {
+  xstocks: 'x',
+  ondo: 'on',
+};
+
+/**
+ * A token symbol as every surface shows it. CoinGecko sends symbols in any case (`nvdax`,
+ * `NVDAON`); the issuers write the ticker in capitals and their suffix in lowercase: xStocks
+ * `NVDAx`, Ondo `NVDAon`. Other single-case symbols are uppercased (`nbis` → `NBIS`); a
+ * mixed-case one was styled on purpose (the devnet demo's `DEMOx`) and is kept. Idempotent.
+ * Display only: trades, quotes and Blinks address tokens by mint, never by symbol.
+ */
+export function displayTokenSymbol(symbol: string, issuerId: string | null): string {
+  const trimmed = symbol.trim();
+  const upper = trimmed.toUpperCase();
+  const issuer =
+    issuerId !== null && ISSUER_ID_PATTERN.test(issuerId) ? resolveIssuer(issuerId) : 'other';
+  const suffix = ISSUER_SYMBOL_SUFFIX[issuer];
+  if (suffix === undefined) {
+    return trimmed === upper || trimmed === trimmed.toLowerCase() ? upper : trimmed;
+  }
+  const ticker = upper.slice(0, -suffix.length);
+  return ticker !== '' && upper.endsWith(suffix.toUpperCase()) ? `${ticker}${suffix}` : upper;
+}

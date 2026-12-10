@@ -267,6 +267,17 @@ describe('GET /api/actions/rwa/{assetId}', () => {
     );
   });
 
+  it('shows the token symbol like the feed does, whatever case CoinGecko sends', async () => {
+    const { deps, rwaDetail } = makeDeps();
+    const xstock = DETAIL.tokens![1]!;
+    rwaDetail.mockResolvedValue({ ...DETAIL, tokens: [{ ...xstock, symbol: 'nvdax' }] });
+    const body = (await (
+      await GET(getRequest(), { assetId: ASSET_ID }, deps)
+    ).json()) as ActionGetResponse;
+    expect(body.title).toBe('NVIDIA xStock (NVDAx)');
+    expect(body.label).toBe('Buy NVDAx');
+  });
+
   it('rejects a mint that is not a Solana token of the asset with 400', async () => {
     const { deps } = makeDeps();
     const response = await GET(getRequest({ mint: OTHER_MINT }), { assetId: ASSET_ID }, deps);

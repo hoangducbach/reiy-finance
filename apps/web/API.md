@@ -75,7 +75,7 @@ interface WatchlistData {
     displayMint: string | null; // the token the feed would show (core bestDisplayToken)
     tokens: {
       mint: string;
-      symbol: string;
+      symbol: string; // display symbol (core displayTokenSymbol): "NVDAx", "NVDAon", "NBIS"
       issuerId: string | null;
       priceUsd: number | null;
       reserveUsd: number | null;
@@ -186,7 +186,8 @@ Actions announce `X-Action-Version: 2.2.1` (spec) and `X-Blockchain-Ids` for Sol
 - `OPTIONS` on every Actions route → `204` with the Actions CORS headers.
 - `GET /api/actions/rwa/{assetId}?mint={MINT}` → `ActionGetResponse` with buy buttons for $25,
   $100 and $500 USDC plus a custom `amount` input (max 10,000, at most 6 decimals). The icon is the
-  CoinGecko asset image.
+  CoinGecko asset image. Labels name the token by its display symbol ("Buy NVDAx", core
+  `displayTokenSymbol`); the transaction is built from the mint.
   - `400`: invalid asset id or mint, or a mint that is not one of the asset's Solana tokens.
   - `404`: unknown asset. `429`/`502`: upstream failure.
   - A blocked mint still answers `200` with `disabled: true` and the reason in `error.message`.
@@ -322,7 +323,8 @@ Spec: `packages/docs/technical-specification.md` §8. Code: `src/server/commands
   ranked best first (at most 5).
 - `upsert`: `{ command: Command }`, a new or changed command (same `id` replaces).
 - `remove`: `{ id: string, reason: string }`. `reason` is `TRIGGER_GONE`, `TOKEN_BLOCKED`,
-  `NO_REFERENCE`, `TOKEN_MISSING` or `RANKED_OUT` (higher-ranked commands took its slot).
+  `NO_REFERENCE`, `TOKEN_MISSING`, `MARKET_OPEN` (the NYSE regular session started: buy and gap
+  commands leave at once) or `RANKED_OUT` (higher-ranked commands took its slot).
 - Same headers, heartbeats, `retry` hint and cleanup as the other streams.
 - `wallet` is optional. When present it must be a base58 Solana address, else `400 BAD_REQUEST`
   (JSON, before any stream starts). With a wallet the connection gets a personal feed: the same
@@ -335,7 +337,7 @@ interface Command {
   assetId: string; // CoinGecko RWA id, e.g. "nvidia"
   assetName: string;
   assetImage: string | null; // https logo of the asset (CoinGecko RWA image), null when unknown
-  token: { mint: string; symbol: string; issuerId: string | null };
+  token: { mint: string; symbol: string; issuerId: string | null }; // symbol: "NVDAx", "NVDAon", "NBIS"
   title: string; // plain-language sentence built from a template
   action: { kind: 'buy' | 'sell' | 'view'; suggestedAmountUsd?: string };
   metrics: {
@@ -369,7 +371,14 @@ and stopped when the last one leaves):
 - Safety: live from the shared safety hub (one batched read per `SOLANA_SAFETY_POLL_MS` by
   default) for up to 40 display-eligible tokens (reserve at least $25,000), deepest reserve first;
   every other token is re-read every 5 minutes.
-- Session: re-classified on every evaluation and at least every minute.
+- Session: re-classified on every evaluation and at least every minute. `buy_below_reference`
+  and `off_hours_gap` only run outside the regular session (`PRE_MARKET`, `AFTER_HOURS`,
+  `CLOSED`): the reference is the previous close, which is only the latest stock price while the
+  NYSE is closed. `off_hours_gap` covers premiums only (a discount is a buy command), so an asset
+  never gets both. `safety_alert` and `take_profit` run in every session. Spec §8.3 "Sessions".
+- Token symbols: normalized once with `displayTokenSymbol` (`@reiy/core`) when the watchlist is
+  built, so commands, `prepare` and `GET /api/rwa/watchlist` agree: xStocks `NVDAx`, Ondo
+  `NVDAon`, others uppercase.
 - Every input change triggers one evaluation after a 250 ms debounce.
 - Wallet feeds: balances and PnL (`networks=solana`, the cached wallet keys that
   `POST /api/swap/execute` invalidates) refreshed every 60 s; unrealized PnL uses the live price
@@ -381,7 +390,7 @@ gets the asset `reiy-demo`, "Reiy Demo Stock (devnet)", with one token `DEMOx` (
 `reiy-demo`) whose mint is a Token-2022 mint the team controls on devnet. Its price
 (`DEMO_ASSET_PRICE_USD`, default 99), reserve ($1,000,000) and reference close
 (`DEMO_ASSET_REFERENCE_USD`, default 100, dated with the latest published NYSE close) are fixed,
-so it shows a `buy_below_reference` command; its safety report is live from a second safety hub
+so it shows a `buy_below_reference` command outside the NYSE regular session; its safety report is live from a second safety hub
 on a devnet connection (`SOLANA_DEVNET_RPC_URL`, `SOLANA_DEVNET_WS_URL`, `accountSubscribe`).
 Pausing the mint turns the command into `safety_alert` ("DEMOx is paused by its issuer — trading
 is blocked") one debounce after the account change; resuming brings the buy back (the alert
@@ -407,7 +416,8 @@ bought.") before any upstream call.
   Token2022SafetyGuard again (fresh RPC read). Exit thresholds apply (`isCommandStillValid`).
 - `409 COMMAND_STALE` when it no longer holds:
   `details: { reason, current: Command | null, attribution }`. `reason` is `TRIGGER_GONE`,
-  `TOKEN_BLOCKED`, `NO_REFERENCE` or `TOKEN_MISSING`; `current` is the command rebuilt from the
+  `TOKEN_BLOCKED`, `NO_REFERENCE`, `TOKEN_MISSING` or `MARKET_OPEN` (a buy or gap command during
+  the NYSE regular session); `current` is the command rebuilt from the
   fresh data (`null` when the token is gone, or for a `take_profit` without a known PnL).
 - Buy (`buy_below_reference`): quotes the command's token and the best other display-eligible
   token of the asset with Jupiter `/order` for the same USDC amount, in parallel (no

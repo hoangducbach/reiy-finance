@@ -58,13 +58,16 @@
     "tokens": {
       "xstock": {
         "mint": "GCkWCknJ46pyPNHC9DPjTxedvjLHYJUVioxe7X5o6xa4",
-        "symbol": "SPYX",
+        "$symbolComment": "Lowercase like CoinGecko sends it; the BFF shows displaySymbol.",
+        "symbol": "spyx",
+        "displaySymbol": "SPYx",
         "price": "594",
         "reserveUsd": "5000000"
       },
       "ondo": {
         "mint": "GGfoM4FJeQ8CXTXhaWiekqRQAtYVDNAKHDdJAu8PrHtm",
-        "symbol": "SPYON",
+        "symbol": "spyon",
+        "displaySymbol": "SPYon",
         "price": "595.5",
         "reserveUsd": "3000000"
       }

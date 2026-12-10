@@ -107,9 +107,13 @@ export interface CommandFeedState {
   entries: readonly CommandFeedEntry[];
 }
 
-/** Why a command is no longer valid (feed removals and `409 COMMAND_STALE`). */
+/**
+ * Why a command is no longer valid (feed removals and `409 COMMAND_STALE`). `MARKET_OPEN`: the
+ * NYSE is in its regular session, so the previous close is no longer the latest stock price and
+ * `buy_below_reference` and `off_hours_gap` do not apply.
+ */
 export type CommandStaleReason =
-  'TRIGGER_GONE' | 'TOKEN_BLOCKED' | 'NO_REFERENCE' | 'TOKEN_MISSING';
+  'TRIGGER_GONE' | 'TOKEN_BLOCKED' | 'NO_REFERENCE' | 'TOKEN_MISSING' | 'MARKET_OPEN';
 
 /** Why a command left the feed. `RANKED_OUT`: higher-ranked commands took its slot. */
 export type CommandRemovalReason = CommandStaleReason | 'RANKED_OUT';

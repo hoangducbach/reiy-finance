@@ -69,6 +69,33 @@ describe('toWatchlistAsset', () => {
     });
   });
 
+  it('shows token symbols the same way on every surface: NVDAx, NVDAon, NBIS', () => {
+    const lowercase: RwaDetail = {
+      ...detail('nvda', []),
+      tokens: [
+        {
+          symbol: 'nvdax',
+          issuer_details: { id: 'xstocks-ecosystem' },
+          platforms: { solana: mint(1) },
+        },
+        {
+          symbol: 'nvdaon',
+          issuer_details: { id: 'ondo-tokenized-assets' },
+          platforms: { solana: mint(2) },
+        },
+        { symbol: 'nbis', issuer_details: { id: 'backpack' }, platforms: { solana: mint(3) } },
+        { name: 'Unnamed Stock', platforms: { solana: mint(4) } },
+      ],
+    };
+    expect(toWatchlistAsset(lowercase)?.tokens).toEqual([
+      { mint: mint(1), symbol: 'NVDAx', issuerId: 'xstocks-ecosystem' },
+      { mint: mint(2), symbol: 'NVDAon', issuerId: 'ondo-tokenized-assets' },
+      { mint: mint(3), symbol: 'NBIS', issuerId: 'backpack' },
+      // A token without a symbol keeps its name as it is.
+      { mint: mint(4), symbol: 'Unnamed Stock', issuerId: null },
+    ]);
+  });
+
   it('takes the logo from the detail image set, else the markets image, https only', () => {
     const logo = (size: string) => `https://coin-images.coingecko.com/coins/images/1/${size}/a.png`;
     const withImage = (image: RwaDetail['image']) => ({ ...detail('nvda', [mint(1)]), image });

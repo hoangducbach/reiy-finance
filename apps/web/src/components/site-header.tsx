@@ -21,13 +21,18 @@ export interface SiteHeaderProps {
   children?: ReactNode;
   /** Full app width (1440 px) instead of the landing's reading width. */
   wide?: boolean;
+  /**
+   * Desktop only: the content spans the viewport with the 20 px edge padding of the floating
+   * glass panels (Command Deck Globe mode), so the logo and wallet line up with them.
+   */
+  fullBleed?: boolean;
 }
 
 /**
  * Fixed header. At the top of the page it is transparent so the hero's light runs behind it; once
  * content scrolls under it, it becomes a glass bar (blur plus a translucent fill and a hairline).
  */
-export function SiteHeader({ children, wide = false }: SiteHeaderProps = {}) {
+export function SiteHeader({ children, wide = false, fullBleed = false }: SiteHeaderProps = {}) {
   const { scrollY } = useScroll();
   const [glass, setGlass] = useState(false);
   useMotionValueEvent(scrollY, 'change', (y) => setGlass(y > HEADER_GLASS_AFTER_PX));
@@ -44,9 +49,12 @@ export function SiteHeader({ children, wide = false }: SiteHeaderProps = {}) {
       )}
     >
       <div
+        data-header-layout={fullBleed ? 'full-bleed' : wide ? 'wide' : 'reading'}
         className={cn(
           'mx-auto flex h-16 w-full items-center justify-between gap-4 px-5 md:px-8',
           wide ? 'max-w-[1440px]' : 'max-w-5xl',
+          // Same edge as the panels' `left-5` / `right-5`, at every desktop width.
+          fullBleed && 'lg:max-w-none lg:px-5',
         )}
       >
         <div className="flex min-w-0 items-center gap-5">

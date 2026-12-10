@@ -73,9 +73,9 @@ const ASSET = {
     large: 'https://coin-images.coingecko.com/coins/images/66695/large/spy.png',
   },
   solanaTokens: [
-    { symbol: 'SPYX', issuer_details: { id: 'xstocks', name: 'xStocks' }, solanaMint: X },
+    { symbol: 'SPYx', issuer_details: { id: 'xstocks', name: 'xStocks' }, solanaMint: X },
     {
-      symbol: 'SPYON',
+      symbol: 'SPYon',
       issuer_details: { id: 'ondo', name: 'Ondo Global Markets' },
       solanaMint: O,
     },
@@ -199,7 +199,7 @@ describe('AssetSheet', () => {
     expect(within(xRow).getByText('Deepest')).toBeTruthy();
     expect(xRow.getAttribute('aria-pressed')).toBe('true');
 
-    const oRow = tokenButton('SPYON');
+    const oRow = tokenButton('SPYon');
     expect(within(oRow).getByText('Ondo Global Markets')).toBeTruthy();
     expect(within(oRow).getByText('−0.8%')).toBeTruthy();
     expect(within(oRow).queryByText('Cheapest')).toBeNull();
@@ -223,8 +223,8 @@ describe('AssetSheet', () => {
     await screen.findByText('$594.00');
 
     for (const [symbol, issuer] of [
-      ['SPYX', 'xstocks'],
-      ['SPYON', 'ondo'],
+      ['SPYx', 'xstocks'],
+      ['SPYon', 'ondo'],
     ] as const) {
       const row = tokenButton(symbol);
       const logo = row.querySelector('[data-slot="asset-logo"]') as HTMLElement;
@@ -237,7 +237,7 @@ describe('AssetSheet', () => {
       );
     }
     // The row's accessible name stays the token's own text.
-    expect(tokenButton('SPYON').textContent?.startsWith('SPYON')).toBe(true);
+    expect(tokenButton('SPYon').textContent?.startsWith('SPYon')).toBe(true);
   });
 
   it('opens one price stream for the asset mints and applies live prices', async () => {
@@ -253,7 +253,7 @@ describe('AssetSheet', () => {
 
     act(() => prices.emit('price', { mint: O, priceUsd: 590, ts: 1 }));
 
-    const oRow = tokenButton('SPYON');
+    const oRow = tokenButton('SPYon');
     expect(within(oRow).getByText('$590.00')).toBeTruthy();
     expect(within(oRow).getByText('Cheapest')).toBeTruthy();
     // The REST reserve stays when the stream only carries a price.
@@ -299,7 +299,7 @@ describe('AssetSheet', () => {
     const { onSelectMint } = renderSheet();
     await screen.findByText('$594.00');
 
-    await userEvent.setup().click(tokenButton('SPYON'));
+    await userEvent.setup().click(tokenButton('SPYon'));
     expect(onSelectMint).toHaveBeenCalledWith(O);
   });
 
@@ -308,8 +308,8 @@ describe('AssetSheet', () => {
     const { rerender } = renderSheet();
     await screen.findByText('$594.00');
 
-    expect(tokenButton('SPYX').hasAttribute('data-tilt')).toBe(true);
-    const ondo = tokenButton('SPYON');
+    expect(tokenButton('SPYx').hasAttribute('data-tilt')).toBe(true);
+    const ondo = tokenButton('SPYon');
     expect(ondo.hasAttribute('data-tilt')).toBe(true);
 
     ondo.focus();
@@ -329,7 +329,7 @@ describe('AssetSheet', () => {
     renderSheet();
     await screen.findByText('$594.00');
 
-    expect(tokenButton('SPYX').hasAttribute('data-tilt')).toBe(false);
+    expect(tokenButton('SPYx').hasAttribute('data-tilt')).toBe(false);
   });
 
   it('keeps the token rows flat with reduced motion', async () => {
@@ -338,8 +338,8 @@ describe('AssetSheet', () => {
     renderSheet();
     await screen.findByText('$594.00');
 
-    expect(tokenButton('SPYX').hasAttribute('data-tilt')).toBe(false);
-    expect(tokenButton('SPYON').hasAttribute('data-tilt')).toBe(false);
+    expect(tokenButton('SPYx').hasAttribute('data-tilt')).toBe(false);
+    expect(tokenButton('SPYon').hasAttribute('data-tilt')).toBe(false);
   });
 
   it('shows a read-only trade preview when wallets are not configured', async () => {
@@ -408,7 +408,7 @@ describe('AssetSheet', () => {
         assetId: 'sp500-tokenized-etf',
         assetName: 'S&P 500 ETF',
         assetImage: SPY_LOGO,
-        token: { mint: O, symbol: 'SPYON', issuerId: 'ondo' },
+        token: { mint: O, symbol: 'SPYon', issuerId: 'ondo' },
       },
       '20',
     );

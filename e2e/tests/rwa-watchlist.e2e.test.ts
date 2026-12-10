@@ -90,8 +90,12 @@ describe('GET /api/rwa/watchlist', () => {
       expect(token.premiumPct).toBeCloseTo((token.priceUsd! / 600 - 1) * 100, 9);
       expect(token.safety).toMatchObject({ tradable: true, blockedReason: null });
     }
+    // CoinGecko sends `spyx`/`spyon`; every surface shows the issuer's spelling.
+    expect(etf!.tokens.map((token) => token.symbol).sort()).toEqual(
+      [FEED_XSTOCK.displaySymbol, FEED_ONDO.displaySymbol].sort(),
+    );
     expect(etf!.tokens.find((token) => token.mint === FEED_XSTOCK.mint)).toMatchObject({
-      symbol: FEED_XSTOCK.symbol,
+      symbol: FEED_XSTOCK.displaySymbol,
       issuerId: 'xstocks',
       reserveUsd: Number(FEED_XSTOCK.reserveUsd),
     });

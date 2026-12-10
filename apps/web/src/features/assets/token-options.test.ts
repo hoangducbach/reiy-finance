@@ -26,6 +26,19 @@ describe('buildTokenOptions', () => {
     expect(o?.premiumPct).toBeCloseTo(1, 9);
   });
 
+  it('shows symbols like the feed: NVDAx, NVDAon, NBIS', () => {
+    const lowercase: AssetSolanaToken[] = [
+      { symbol: 'spyx', issuer_details: { id: 'xstocks-ecosystem' }, solanaMint: X },
+      { symbol: 'spyon', issuer_details: { id: 'ondo-tokenized-assets' }, solanaMint: O },
+      { symbol: 'nbis', issuer_details: { id: 'backpack' }, solanaMint: B },
+    ];
+    expect(buildTokenOptions(lowercase, {}, null).map((o) => o.symbol)).toEqual([
+      'SPYx',
+      'SPYon',
+      'NBIS',
+    ]);
+  });
+
   it('marks the cheapest and the deepest token', () => {
     const options = buildTokenOptions(
       tokens,

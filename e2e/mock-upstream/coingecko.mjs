@@ -63,7 +63,8 @@ const rwaAssets = [
       {
         id: 'paused-corp-xstock',
         name: 'Paused Corp xStock',
-        symbol: 'PAUSX',
+        // Lowercase like CoinGecko sends it; the BFF shows `PAUSx`.
+        symbol: 'pausx',
         issuer_details: { id: 'xstocks', name: 'xStocks' },
         platforms: { solana: { contract_address: PAUSED_MINT, decimal_place: 8 } },
       },

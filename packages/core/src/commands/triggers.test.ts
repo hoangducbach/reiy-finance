@@ -97,9 +97,9 @@ describe('isCommandStillValid', () => {
 
   it('keeps a buy down to the exit threshold', () => {
     const fresh = asset({ tokens: [token({ mint: NVDAX, priceUsd: 99.4 })] });
-    expect(isCommandStillValid(buy, fresh, 'REGULAR')).toEqual({ valid: true });
+    expect(isCommandStillValid(buy, fresh, 'CLOSED')).toEqual({ valid: true });
     const atExit = asset({ tokens: [token({ mint: NVDAX, priceUsd: 99.5 })] });
-    expect(isCommandStillValid(buy, atExit, 'REGULAR')).toEqual({ valid: true });
+    expect(isCommandStillValid(buy, atExit, 'CLOSED')).toEqual({ valid: true });
   });
 
   it.each([
@@ -114,7 +114,33 @@ describe('isCommandStillValid', () => {
     ['TOKEN_MISSING', asset({ tokens: [token({ mint: NVDAON, priceUsd: 99 })] })],
     ['TOKEN_MISSING', null],
   ])('reports %s', (reason, fresh) => {
-    expect(isCommandStillValid(buy, fresh, 'REGULAR')).toEqual({ valid: false, reason });
+    expect(isCommandStillValid(buy, fresh, 'CLOSED')).toEqual({ valid: false, reason });
+  });
+
+  it.each(['PRE_MARKET', 'AFTER_HOURS', 'CLOSED'] as const)(
+    'keeps a buy while the NYSE is not in its regular session (%s)',
+    (session) => {
+      const fresh = asset({ tokens: [token({ mint: NVDAX, priceUsd: 99 })] });
+      expect(isCommandStillValid(buy, fresh, session)).toEqual({ valid: true });
+    },
+  );
+
+  it('drops a buy during the regular session: the close is no longer the latest price', () => {
+    const fresh = asset({ tokens: [token({ mint: NVDAX, priceUsd: 95 })] });
+    expect(isCommandStillValid(buy, fresh, 'REGULAR')).toEqual({
+      valid: false,
+      reason: 'MARKET_OPEN',
+    });
+  });
+
+  it('reports a blocked token before the open market', () => {
+    const blocked = asset({
+      tokens: [token({ mint: NVDAX, priceUsd: 95, safety: pausedReport(NVDAX) })],
+    });
+    expect(isCommandStillValid(buy, blocked, 'REGULAR')).toEqual({
+      valid: false,
+      reason: 'TOKEN_BLOCKED',
+    });
   });
 
   it('drops an off-hours gap once the market opens or the gap closes', () => {
@@ -126,10 +152,22 @@ describe('isCommandStillValid', () => {
     expect(isCommandStillValid(gap, fresh, 'AFTER_HOURS')).toEqual({ valid: true });
     expect(isCommandStillValid(gap, fresh, 'REGULAR')).toEqual({
       valid: false,
-      reason: 'TRIGGER_GONE',
+      reason: 'MARKET_OPEN',
     });
     const closed = asset({ tokens: [token({ mint: NVDAX, priceUsd: 100.99 })] });
     expect(isCommandStillValid(gap, closed, 'CLOSED')).toEqual({
+      valid: false,
+      reason: 'TRIGGER_GONE',
+    });
+  });
+
+  it('drops an off-hours gap that turns into a discount: the buy command covers it', () => {
+    const gap = commandFor(
+      'off_hours_gap',
+      asset({ tokens: [token({ mint: NVDAX, priceUsd: 102 })] }),
+    );
+    const below = asset({ tokens: [token({ mint: NVDAX, priceUsd: 98 })] });
+    expect(isCommandStillValid(gap, below, 'CLOSED')).toEqual({
       valid: false,
       reason: 'TRIGGER_GONE',
     });

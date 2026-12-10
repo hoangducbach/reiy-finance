@@ -53,17 +53,22 @@ Today the answers sit across a screener, a DEX, a block explorer and a broker ap
 ### 1. The Command Feed
 
 The home screen is a short feed (at most 5) of commands such as _"Buy S&P 500 ETF 1.0% below
-the NYSE close of Dec 8, through SPYX"_. Commands come from **fixed, deterministic rules** over
+the NYSE close of Dec 8, through SPYx"_. Commands come from **fixed, deterministic rules** over
 measured data (no AI), and every number in the text comes from the same data snapshot.
 
-| Command               | Enters when                                                               | Leaves when     | Action              |
-| --------------------- | ------------------------------------------------------------------------- | --------------- | ------------------- |
-| `buy_below_reference` | Best token is ≥ 0.8% below the NYSE previous close, DEX reserve ≥ $25,000 | Discount < 0.5% | Buy $20 (prefilled) |
-| `off_hours_gap`       | NYSE is pre-market, after-hours or closed and the token is ≥ 1.5% away    | Gap < 1.0%      | View                |
-| `safety_alert`        | The safety guard blocks a watched token (paused, or multiplier window)    | Token unblocked | View (explains why) |
-| `take_profit`         | With a wallet: unrealized PnL on a held token ≥ 5%                        | PnL < 5%        | Sell half           |
+| Command               | Enters when                                                                                                | Leaves when                        | Action              |
+| --------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------- | ------------------- |
+| `buy_below_reference` | NYSE is not in its regular session; best token ≥ 0.8% below the NYSE previous close, DEX reserve ≥ $25,000 | Discount < 0.5%, or the NYSE opens | Buy $20 (prefilled) |
+| `off_hours_gap`       | NYSE is pre-market, after-hours or closed and the best token is ≥ 1.5% above the close                     | Premium < 1.0%, or the NYSE opens  | View                |
+| `safety_alert`        | The safety guard blocks a watched token (paused, or multiplier window), in any session                     | Token unblocked                    | View (explains why) |
+| `take_profit`         | With a wallet: unrealized PnL on a held token ≥ 5%, in any session                                         | PnL < 5%                           | Sell half           |
 
+- **Buy commands only outside the NYSE regular session.** The reference is the previous close. During
+  the regular session the stock trades live, so a gap to yesterday's close mostly means the stock
+  moved today, not that the token is cheap. Buy and gap commands leave at the opening bell at
+  once; discounts are buy commands and premiums are gap commands, so an asset never gets both.
 - **Hysteresis and a 10 s minimum display time** keep commands from flickering.
+- **Symbols** are shown one way everywhere: xStocks `NVDAx`, Ondo `NVDAon`, others uppercase.
 - **Universe:** the top 20 stocks and ETFs by tokenized market cap that have a Solana token.
 - **Reference:** the NYSE previous close from Marketstack, always named with its date. Reiy
   never calls it a live price.

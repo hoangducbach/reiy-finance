@@ -13,6 +13,8 @@ import {
   NVDAON,
   NVDAX,
   NVIDIA_TOKENS,
+  BEFORE_OPEN_MS,
+  PRE_MARKET_MS,
   REGULAR_SESSION_MS,
   TAKER,
   address,
@@ -104,7 +106,7 @@ function setup(
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ now: REGULAR_SESSION_MS });
+  vi.useFakeTimers({ now: PRE_MARKET_MS });
 });
 
 afterEach(() => {
@@ -123,13 +125,18 @@ describe('command hub: feed', () => {
     expect(subscription.snapshot.map((c) => [c.id, c.title])).toEqual([[BUY_ID, BUY_TITLE]]);
     expect(subscription.snapshot[0]).toMatchObject({
       action: { kind: 'buy', suggestedAmountUsd: '20' },
-      metrics: { priceUsd: 99, referenceCloseUsd: 100, reserveUsd: 1_000_000, session: 'REGULAR' },
+      metrics: {
+        priceUsd: 99,
+        referenceCloseUsd: 100,
+        reserveUsd: 1_000_000,
+        session: 'PRE_MARKET',
+      },
     });
     expect(coingecko.onchainTokenPrices).toHaveBeenCalledWith([NVDAX, NVDAON]);
     expect(priceHub.subscribe).toHaveBeenCalledWith([NVDAON, NVDAX].sort(), expect.anything());
     expect(getQuote).toHaveBeenCalledWith('NVDA');
     expect(hub.peekAsset(ASSET_ID)).toMatchObject({
-      session: 'REGULAR',
+      session: 'PRE_MARKET',
       asset: { assetId: ASSET_ID, ticker: 'NVDA', reference: { closeUsd: 100 } },
     });
     subscription.unsubscribe();
@@ -188,6 +195,49 @@ describe('command hub: feed', () => {
     expect(events.upserts.map((c) => [c.type, c.title])).toEqual([
       ['safety_alert', 'NVDAx is paused by its issuer — trading is blocked'],
     ]);
+    sub.unsubscribe();
+  });
+
+  it('shows CoinGecko lowercase token symbols as NVDAx and NVDAon', async () => {
+    const { hub } = setup({
+      market: {
+        details: [
+          nvidiaDetail([
+            { mint: NVDAX, symbol: 'nvdax', issuer: 'xstocks-ecosystem' },
+            { mint: NVDAON, symbol: 'nvdaon', issuer: 'ondo-tokenized-assets' },
+          ]),
+        ],
+      },
+    });
+    const sub = await hub.subscribe(recorder().listener);
+    expect(sub.snapshot.map((c) => [c.token.symbol, c.title])).toEqual([['NVDAx', BUY_TITLE]]);
+    const view = await hub.readWatchlist();
+    expect(view?.assets[0]?.tokens.map((t) => t.symbol)).toEqual(['NVDAx', 'NVDAon']);
+    sub.unsubscribe();
+  });
+
+  it('gives no buy command during the regular session', async () => {
+    vi.setSystemTime(REGULAR_SESSION_MS);
+    const { hub } = setup();
+    const sub = await hub.subscribe(recorder().listener);
+    expect(sub.snapshot).toEqual([]);
+    expect(hub.peekAsset(ASSET_ID)?.session).toBe('REGULAR');
+    sub.unsubscribe();
+  });
+
+  it('removes buy commands within a minute of the opening bell, without waiting', async () => {
+    vi.setSystemTime(BEFORE_OPEN_MS);
+    const { hub } = setup();
+    const events = recorder();
+    const sub = await hub.subscribe(events.listener);
+    expect(sub.snapshot.map((c) => c.id)).toEqual([BUY_ID]);
+
+    // 09:30 New York; the session is re-read at least once per refresh (60 s).
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(events.removals).toEqual([]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(events.removals).toEqual([{ id: BUY_ID, reason: 'MARKET_OPEN' }]);
+    expect(events.upserts).toEqual([]);
     sub.unsubscribe();
   });
 
@@ -312,8 +362,8 @@ describe('command hub: watchlist reads', () => {
     const view = await hub.readWatchlist();
 
     expect(view).toMatchObject({
-      session: 'REGULAR',
-      updatedAtMs: REGULAR_SESSION_MS,
+      session: 'PRE_MARKET',
+      updatedAtMs: PRE_MARKET_MS,
       assets: [
         {
           assetId: ASSET_ID,

@@ -208,14 +208,17 @@ const WATCHLIST = {
   ],
 };
 
-/** Set by a test to make `GET /api/rwa/watchlist` fail (no retry: a 4xx). */
-const routeState = { watchlistFails: false };
+/** Set by a test to make `GET /api/rwa/watchlist` fail (no retry: a 4xx) or change its session. */
+const routeState = { watchlistFails: false, session: WATCHLIST.session };
 
 function fetchRoutes(url: string): Response {
   if (url.startsWith('/api/rwa/watchlist')) {
     return routeState.watchlistFails
       ? Response.json({ error: { code: 'NOT_FOUND', message: 'x' } }, { status: 404 })
-      : Response.json({ data: WATCHLIST, attribution: 'Powered by CoinGecko API' });
+      : Response.json({
+          data: { ...WATCHLIST, session: routeState.session },
+          attribution: 'Powered by CoinGecko API',
+        });
   }
   if (url.startsWith('/api/rwa/screener')) return Response.json({ data: SCREENER });
   if (url.endsWith('/balances')) {
@@ -302,6 +305,7 @@ beforeEach(() => {
   MotionGlobalConfig.skipAnimations = true;
   FakeEventSource.instances = [];
   routeState.watchlistFails = false;
+  routeState.session = WATCHLIST.session;
   nav.reset();
   nav.push.mockClear();
   nav.replace.mockClear();
@@ -656,6 +660,46 @@ describe('CommandDeck', () => {
     const root = container.querySelector('[data-deck-layout]');
     expect(root?.getAttribute('data-deck-layout')).toBe('columns');
     expect(container.querySelector('[data-globe-panel]')).toBeNull();
+    expect(
+      container.querySelector('[data-header-layout]')?.getAttribute('data-header-layout'),
+    ).toBe('wide');
+  });
+
+  it('spans the header across the screen in Globe mode, in line with the glass panels', async () => {
+    nav.reset('view=globe');
+    const { container } = await renderDeck();
+    const bar = container.querySelector<HTMLElement>('[data-header-layout]');
+    expect(bar?.dataset.headerLayout).toBe('full-bleed');
+    // The panels sit at `left-5` / `right-5`; the header content uses the same edge.
+    expect(bar?.className).toContain('lg:px-5');
+    expect(bar?.className).toContain('lg:max-w-none');
+    const railPanel = container.querySelector('[data-globe-panel]')?.parentElement;
+    expect(railPanel?.className).toContain('left-5');
+  });
+
+  it('says buy commands wait for the close when the feed is empty during the regular session', async () => {
+    await renderDeck();
+    emit('snapshot', { commands: [] });
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Nothing to act on while the US market is open.',
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Buy commands appear when the US market is closed. Safety alerts appear at any time.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('keeps the calm empty state while the US market is closed', async () => {
+    routeState.session = 'CLOSED';
+    await renderDeck();
+    emit('snapshot', { commands: [] });
+    expect(
+      await screen.findByRole('heading', { name: 'Nothing to act on — markets are calm.' }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Buy commands appear/)).toBeNull();
   });
 
   it('has a skip link to main and one h1', async () => {

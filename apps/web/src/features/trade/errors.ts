@@ -174,6 +174,12 @@ function staleText(reason: unknown, { side, symbol, assetName }: TradeErrorConte
         title: 'The NYSE close is missing',
         message: 'The NYSE close is not available right now, so the price cannot be compared.',
       };
+    case 'MARKET_OPEN':
+      return {
+        title: 'The US market opened',
+        message:
+          'The NYSE close is no longer the latest price, so this command was withdrawn. Buy commands return when the market closes.',
+      };
     case 'TOKEN_MISSING':
       return {
         title: 'The token is gone',

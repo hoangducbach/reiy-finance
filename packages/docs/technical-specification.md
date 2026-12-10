@@ -517,7 +517,8 @@ CoinGecko Long Tail Consumer Apps brief: a clear answer without jargon or ten-ta
 - **Push, not polling.** The BFF recomputes commands when prices or mint safety change and pushes
   them over SSE (`/api/stream/commands`).
 - **Stable on screen.** Hysteresis (enter and exit thresholds differ) and a minimum display time
-  stop commands from flickering.
+  stop commands from flickering. Two changes end the minimum display time early: a token that
+  becomes blocked, and the NYSE opening bell for buy and gap commands (§8.3 "Sessions").
 - **Honest labels.** The reference is the NYSE previous close (`priceKind: 'eod_close'`), always
   named with its date. Every command shows how fresh it is.
 - **Blocked tokens are never a buy.** A token the Token2022SafetyGuard blocks only appears as a
@@ -542,12 +543,34 @@ CoinGecko Long Tail Consumer Apps brief: a clear answer without jargon or ten-ta
 
 ### 8.3. Command types (MVP)
 
-| Type                    | Trigger                                                                                                                                                    | Text template                                                                                                                   | Action                              |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| `buy_below_reference`   | Best tradable token of an asset is at least **0.8% below** the NYSE previous close; leaves when the discount falls under **0.5%**. Token reserve ≥ $25,000 | "Buy {name} {pct}% below the NYSE close of {date}, through {token}"                                                             | `buy` with a suggested amount ($20) |
-| `off_hours_gap`         | NYSE session is `PRE_MARKET`, `AFTER_HOURS` or `CLOSED` and the best token is **≥ 1.5%** away from the previous close (either way); leaves under 1.0%      | "{name} trades {pct}% {above/below} its last NYSE close while the market is closed"                                             | `view`                              |
-| `safety_alert`          | A watchlist token's safety report has `canTrade: false` (paused mint or multiplier window)                                                                 | "{token} is paused by its issuer — trading is blocked" / "{token} is changing its share multiplier — trading resumes at {time}" | `view` (explains why)               |
-| `take_profit` (stretch) | With a connected wallet: unrealized PnL of a held RWA token ≥ 5%                                                                                           | "You are up {pct}% on {name} — sell half?"                                                                                      | `sell` 50%                          |
+| Type                    | Trigger                                                                                                                                                                                                           | Text template                                                                                                                   | Action                              |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `buy_below_reference`   | NYSE session is `PRE_MARKET`, `AFTER_HOURS` or `CLOSED` (weekends and holidays included) and the best tradable token is at least **0.8% below** the NYSE previous close; leaves under **0.5%**. Reserve ≥ $25,000 | "Buy {name} {pct}% below the NYSE close of {date}, through {token}"                                                             | `buy` with a suggested amount ($20) |
+| `off_hours_gap`         | NYSE session is `PRE_MARKET`, `AFTER_HOURS` or `CLOSED` and the best token is **≥ 1.5% above** the previous close; leaves under 1.0%                                                                              | "{name} trades {pct}% above its last NYSE close while the market is closed"                                                     | `view`                              |
+| `safety_alert`          | A watchlist token's safety report has `canTrade: false` (paused mint or multiplier window), in every session                                                                                                      | "{token} is paused by its issuer — trading is blocked" / "{token} is changing its share multiplier — trading resumes at {time}" | `view` (explains why)               |
+| `take_profit` (stretch) | With a connected wallet: unrealized PnL of a held RWA token ≥ 5%, in every session                                                                                                                                | "You are up {pct}% on {name} — sell half?"                                                                                      | `sell` 50%                          |
+
+Sessions. The reference is the NYSE previous close (Marketstack end-of-day): outside the regular
+session it is the latest real price of the stock, but during the regular session the stock trades
+live and Reiy has no live price, so a gap to yesterday's close mostly means the stock itself moved
+today. `buy_below_reference` and `off_hours_gap` therefore only run outside `REGULAR`. When the
+regular session starts, both leave the feed at once with `MARKET_OPEN`, even inside their minimum
+display time (a misleading command must not stay 10 s more), and `prepare` answers
+`409 COMMAND_STALE` with `MARKET_OPEN`. The hub re-reads the session on every evaluation and at
+least once a minute, so they leave within a minute of the opening bell. `safety_alert` and
+`take_profit` run in every session.
+
+No double commands. Outside the regular session a discount is a `buy_below_reference` and a
+premium is an `off_hours_gap`: a 1.5% discount is past the 0.8% buy threshold anyway, so
+`off_hours_gap` covers premiums only and an asset never gets both for the same gap. When a premium
+turns into a discount the gap leaves (`TRIGGER_GONE`, after its minimum display time) and the buy
+enters.
+
+Token symbols. CoinGecko sends token symbols in any case (`nvdax`, `NVDAON`). The BFF shows them
+one way on every surface (`displayTokenSymbol` in `@reiy/core`, applied where the watchlist,
+snapshots, commands, Blinks and the asset sheet read them): xStocks (`xstocks-ecosystem`) `NVDAx`,
+Ondo (`ondo-tokenized-assets`) `NVDAon`, others uppercase (`NBIS`); a mixed-case symbol of another
+issuer is kept (`DEMOx`). Trades, quotes and Blinks address tokens by mint, never by symbol.
 
 Premium: `premiumPct = tokenPriceUsd / referenceCloseUsd − 1`, where the token price is CoinGecko's
 onchain USD price of one displayed token. Whether CoinGecko's price already reflects the Scaled
@@ -561,14 +584,16 @@ Command ids are deterministic (`{type}:{assetId}:{mint}`), so updates replace ra
 Demo mode (hackathon only): when `DEMO_ASSET_MINT` is set, the feed also carries "Reiy Demo Stock
 (devnet)", a devnet Token-2022 mint the team controls. It is labelled as a devnet demo, always
 ranked first (`featuredAssetIds`), its safety comes from devnet, and `prepare` refuses it. It exists
-only to show the live pause → safety alert moment on stage.
+only to show the live pause → safety alert moment on stage. Its buy command follows the session
+rule like any other, so it only shows outside the NYSE regular session; the pause → safety alert
+moment works in every session.
 
 ### 8.4. Picking a command (`prepare`)
 
 `POST /api/commands/prepare` re-evaluates the command against fresh data:
 
-1. If the trigger no longer holds or the token became blocked → `409 COMMAND_STALE` with the
-   current state, and the UI explains what changed.
+1. If the trigger no longer holds, the token became blocked or the NYSE regular session started
+   (`MARKET_OPEN`) → `409 COMMAND_STALE` with the current state, and the UI explains what changed.
 2. Otherwise it quotes the asset's top two Solana tokens with Jupiter for the same USDC amount, in
    parallel, picks the one that yields the most shares after fees (normalised by each token's
    active multiplier), runs the safety guard on it, and returns the order like

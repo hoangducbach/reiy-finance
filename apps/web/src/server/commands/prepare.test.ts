@@ -15,6 +15,7 @@ import {
   NVDAON,
   NVDAX,
   NVIDIA_TOKENS,
+  PRE_MARKET_MS,
   REGULAR_SESSION_MS,
   TAKER,
   address,
@@ -114,7 +115,7 @@ function makeDeps() {
     jupiter: { getOrder, execute: vi.fn() } as unknown as JupiterClient,
     solana: { getParsedTokenAccountsByOwner } as unknown as Connection,
     referencePrice: { getQuote },
-    now: () => REGULAR_SESSION_MS,
+    now: () => PRE_MARKET_MS,
   };
   return { deps, coingecko, getOrder, getQuote, getParsedTokenAccountsByOwner };
 }
@@ -220,7 +221,7 @@ describe('POST /api/commands/prepare: buy', () => {
   it('uses the hub snapshot when the hub watches the asset', async () => {
     const fakes = makeDeps();
     const view: CommandAssetView = {
-      session: 'REGULAR',
+      session: 'PRE_MARKET',
       asset: {
         assetId: ASSET_ID,
         assetName: 'NVIDIA',
@@ -305,6 +306,24 @@ describe('POST /api/commands/prepare: buy', () => {
 });
 
 describe('POST /api/commands/prepare: stale commands', () => {
+  it('returns 409 COMMAND_STALE MARKET_OPEN for a buy during the regular NYSE session', async () => {
+    // 2% below the close, but the NYSE is open: the close is not the latest stock price.
+    market.prices[NVDAX] = '98';
+    const fakes = makeDeps();
+    fakes.deps.now = () => REGULAR_SESSION_MS;
+    const { status, json } = await prepare(
+      { commandId: BUY_ID, amount: '20', taker: TAKER },
+      fakes,
+    );
+    expect(status).toBe(409);
+    expect(json.error).toMatchObject({
+      code: 'COMMAND_STALE',
+      message: 'The US market is open: buy commands return when it closes',
+      details: { reason: 'MARKET_OPEN', current: { id: BUY_ID, metrics: { session: 'REGULAR' } } },
+    });
+    expect(fakes.getOrder).not.toHaveBeenCalled();
+  });
+
   it('returns 409 COMMAND_STALE with the current command when the trigger is gone', async () => {
     // 0.4% below the close: under the 0.5% exit threshold.
     market.prices[NVDAX] = '99.6';

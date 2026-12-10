@@ -19,6 +19,7 @@ import type {
   HoldingSnapshot,
 } from './types.js';
 
+/** The session is passed in explicitly; buy commands only run outside the regular session. */
 const T0 = Date.UTC(2026, 11, 9, 15, 0);
 const BUY = `buy_below_reference:nvidia:${NVDAX}`;
 const GAP = `off_hours_gap:nvidia:${NVDAX}`;
@@ -35,7 +36,7 @@ function run(
 ): CommandFeedResult {
   return evaluateCommandFeed({
     assets,
-    session: opts.session ?? 'REGULAR',
+    session: opts.session ?? 'CLOSED',
     holdings: opts.holdings,
     now: opts.now ?? T0,
     previous: opts.previous ?? EMPTY_COMMAND_FEED_STATE,
@@ -118,6 +119,39 @@ describe('buy_below_reference', () => {
     ]);
   });
 
+  it.each(['PRE_MARKET', 'AFTER_HOURS', 'CLOSED'] as const)('enters during %s', (session) => {
+    expect(ids(run([nvidiaAt(99.2)], { session }))).toEqual([BUY]);
+  });
+
+  it('never enters during the regular session, however deep the discount', () => {
+    const result = run([nvidiaAt(90)], { session: 'REGULAR' });
+    expect(ids(result)).toEqual([]);
+    expect(result.upserts).toEqual([]);
+  });
+
+  it('leaves at once when the regular session starts, even inside the minimum display time', () => {
+    const first = run([nvidiaAt(99)], { session: 'PRE_MARKET' });
+    expect(ids(first)).toEqual([BUY]);
+    const open = run([nvidiaAt(99)], {
+      session: 'REGULAR',
+      now: T0 + 1_000,
+      previous: first.state,
+    });
+    expect(ids(open)).toEqual([]);
+    expect(open.state.entries).toEqual([]);
+    expect(open.removals).toEqual([{ id: BUY, reason: 'MARKET_OPEN' }]);
+  });
+
+  it('comes back after the close once the discount reaches the enter threshold', () => {
+    const open = run([nvidiaAt(99)], { session: 'REGULAR' });
+    const after = run([nvidiaAt(99)], {
+      session: 'AFTER_HOURS',
+      now: T0 + 60_000,
+      previous: open.state,
+    });
+    expect(ids(after)).toEqual([BUY]);
+  });
+
   it('keeps the shown token while it holds, even if another token gets cheaper', () => {
     const first = run([nvidiaAt(99)]);
     const a = asset({
@@ -152,12 +186,23 @@ describe('off_hours_gap', () => {
     expect(ids(run([nvidiaAt(101.49)], { session: 'CLOSED' }))).toEqual([]);
   });
 
-  it('says below for a discount, next to the buy command', () => {
+  it('leaves a discount to the buy command, so an asset never gets both', () => {
     const result = run([nvidiaAt(98)], { session: 'PRE_MARKET' });
     expect(result.commands.map((c) => c.title)).toEqual([
       'Buy NVIDIA 2.0% below the NYSE close of Dec 8, through NVDAx',
-      'NVIDIA trades 2.0% below its last NYSE close while the market is closed',
     ]);
+  });
+
+  it('hands over to the buy command when the premium turns into a discount', () => {
+    const first = run([nvidiaAt(102)], { session: 'CLOSED' });
+    expect(ids(first)).toEqual([GAP]);
+    const flipped = run([nvidiaAt(98)], {
+      session: 'CLOSED',
+      now: T0 + MIN_DISPLAY_MS,
+      previous: first.state,
+    });
+    expect(ids(flipped)).toEqual([BUY]);
+    expect(flipped.removals).toEqual([{ id: GAP, reason: 'TRIGGER_GONE' }]);
   });
 
   it('stays at 1.0%, leaves under 1.0% and when the market opens', () => {
@@ -170,7 +215,14 @@ describe('off_hours_gap', () => {
     ).toEqual([{ id: GAP, reason: 'TRIGGER_GONE' }]);
     expect(
       run([nvidiaAt(102)], { session: 'REGULAR', now: later, previous: stays.state }).removals,
-    ).toEqual([{ id: GAP, reason: 'TRIGGER_GONE' }]);
+    ).toEqual([{ id: GAP, reason: 'MARKET_OPEN' }]);
+  });
+
+  it('leaves at once when the market opens, even inside the minimum display time', () => {
+    const first = run([nvidiaAt(102)], { session: 'PRE_MARKET' });
+    const open = run([nvidiaAt(102)], { session: 'REGULAR', now: T0 + 1, previous: first.state });
+    expect(ids(open)).toEqual([]);
+    expect(open.removals).toEqual([{ id: GAP, reason: 'MARKET_OPEN' }]);
   });
 });
 
@@ -235,7 +287,7 @@ describe('upserts and ids', () => {
   });
 
   it('upserts when the session changes', () => {
-    const first = run([nvidiaAt(99)], { session: 'REGULAR' });
+    const first = run([nvidiaAt(99)], { session: 'PRE_MARKET' });
     const second = run([nvidiaAt(99)], {
       session: 'AFTER_HOURS',
       now: T0 + 1,
@@ -351,6 +403,26 @@ describe('ranking', () => {
     expect(result.commands).toHaveLength(MAX_FEED_COMMANDS);
     expect(result.removals).toEqual([
       { id: 'buy_below_reference:a95:a95-mint', reason: 'RANKED_OUT' },
+    ]);
+  });
+});
+
+describe('regular NYSE session', () => {
+  it('still raises safety alerts and take-profit commands', () => {
+    const result = run(
+      [
+        pricedAsset('cheap', 90),
+        pricedAsset('paused', 100, { safety: pausedReport('paused-mint') }),
+        pricedAsset('profit', 100),
+      ],
+      {
+        session: 'REGULAR',
+        holdings: [{ mint: 'profit-mint', assetId: 'profit', unrealizedPnlPct: 6 }],
+      },
+    );
+    expect(ids(result)).toEqual([
+      'take_profit:profit:profit-mint',
+      'safety_alert:paused:paused-mint',
     ]);
   });
 });
