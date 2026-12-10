@@ -1,6 +1,8 @@
+import { createDailyCloseHistory } from '@reiy/reference-price';
 import { inspectRwaMintSafetyMany } from '@reiy/solana';
 import { getServerDeps } from '@/server/deps';
 import { getDevnetSafetyHub, getPriceHub, getSafetyHub } from '@/server/streams/hubs';
+import { createPremiumHistoryLoader } from './history';
 import { createCommandHub } from './hub';
 import type { CommandHub } from './hub';
 
@@ -20,6 +22,16 @@ export function getCommandHub(): CommandHub {
   const deps = getServerDeps();
   const demo = deps.config.demo;
   const devnetSafetyHub = getDevnetSafetyHub();
+  // Spec §8.6: only Marketstack serves daily NYSE closes; without it there is no confidence.
+  const dailyCloses = createDailyCloseHistory({
+    useCommercialFeed: deps.config.tradfi.useCommercialFeed,
+    cache: deps.cache,
+    marketstackBaseUrl: deps.config.tradfi.marketstackBaseUrl,
+    historyEnabled: deps.config.tradfi.marketstackHistory,
+    ...(deps.config.tradfi.marketstackApiKey !== undefined && {
+      marketstackApiKey: deps.config.tradfi.marketstackApiKey,
+    }),
+  });
   const hub = createCommandHub({
     coingecko: deps.coingecko,
     referencePrice: deps.referencePrice,
@@ -27,6 +39,13 @@ export function getCommandHub(): CommandHub {
     safetyHub: getSafetyHub(),
     inspectSafetyMany: (mints) => inspectRwaMintSafetyMany(deps.solana, mints, deps.now),
     now: deps.now,
+    ...(dailyCloses !== null && {
+      premiumHistory: createPremiumHistoryLoader({
+        coingecko: deps.coingecko,
+        dailyCloses,
+        now: deps.now,
+      }),
+    }),
     ...(demo !== undefined &&
       devnetSafetyHub !== null && {
         demo: {

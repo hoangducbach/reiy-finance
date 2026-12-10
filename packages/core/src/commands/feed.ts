@@ -17,6 +17,7 @@ import type {
   CommandStaleReason,
   CommandType,
   HoldingSnapshot,
+  SignalConfidence,
   TokenSnapshot,
 } from './types.js';
 
@@ -53,7 +54,9 @@ interface Candidate {
  * 3. `buy_below_reference` and `off_hours_gap` by `|premiumPct| * log10(max(reserveUsd, 10))`.
  * 4. `safety_alert` for tokens not held: they rank after every scored command and fill any slot
  *    left.
- * Ties break on the id. Selection for the {@link MAX_FEED_COMMANDS} slots takes ranks 0 and 1
+ * Equal scores break on the confidence (spec §8.6: the larger `sigma` first, a command without
+ * one last), then on the id. Confidence never moves a command across tiers or past a higher
+ * score: it only orders exact ties. Selection for the {@link MAX_FEED_COMMANDS} slots takes ranks 0 and 1
  * first, then commands still inside their minimum display time, then the rest in rank order; the
  * selected commands are returned in rank order.
  */
@@ -195,12 +198,21 @@ export function commandScore(command: Command): number {
   return Math.abs(premiumPct ?? 0) * Math.log10(Math.max(reserveUsd ?? 0, 10));
 }
 
+/** A command without confidence sorts after one with any confidence. */
+function confidenceSigma(command: Command): number {
+  return command.metrics.confidence?.sigma ?? -Infinity;
+}
+
 function compareRank(a: Command, b: Command, rank: (command: Command) => number): number {
   const byTier = rank(a) - rank(b);
   if (byTier !== 0) return byTier;
   if (a.type === 'buy_below_reference' || a.type === 'off_hours_gap') {
     const byScore = commandScore(b) - commandScore(a);
     if (byScore !== 0) return byScore;
+    // Tie-break only (spec §8.6): a rarer discount first. Never outranks safety or the score.
+    const sigmaA = confidenceSigma(a);
+    const sigmaB = confidenceSigma(b);
+    if (sigmaA !== sigmaB) return sigmaB > sigmaA ? 1 : -1;
   }
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
@@ -225,6 +237,24 @@ function sameContent(a: Command, b: Command): boolean {
     a.metrics.referenceDate === b.metrics.referenceDate &&
     a.metrics.premiumPct === b.metrics.premiumPct &&
     a.metrics.reserveUsd === b.metrics.reserveUsd &&
-    a.metrics.session === b.metrics.session
+    a.metrics.session === b.metrics.session &&
+    a.metrics.maxSizeUsd === b.metrics.maxSizeUsd &&
+    a.metrics.impactAt20Pct === b.metrics.impactAt20Pct &&
+    sameConfidence(a.metrics.confidence, b.metrics.confidence)
+  );
+}
+
+function sameConfidence(
+  a: SignalConfidence | null | undefined,
+  b: SignalConfidence | null | undefined,
+) {
+  if (a == null || b == null) return (a ?? null) === (b ?? null);
+  return (
+    a.level === b.level &&
+    a.sigma === b.sigma &&
+    a.percentile === b.percentile &&
+    a.sessions === b.sessions &&
+    a.meanPremiumPct === b.meanPremiumPct &&
+    a.stdPremiumPct === b.stdPremiumPct
   );
 }

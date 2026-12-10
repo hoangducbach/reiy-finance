@@ -21,6 +21,33 @@ export interface CommandMetrics {
   premiumPct: number | null;
   reserveUsd: number | null;
   session: MarketSessionState;
+  /**
+   * Buy commands only (spec §8.6): the largest order in USD whose estimated price impact is at
+   * most `MAX_IMPACT_PCT`, rounded down to a friendly step. `null` without a reserve.
+   */
+  maxSizeUsd?: number | null;
+  /** Buy commands only: estimated price impact in percent of the suggested order ($20). */
+  impactAt20Pct?: number | null;
+  /**
+   * Buy commands only: how unusual today's discount is against the token's recent daily history;
+   * `null` while there are fewer than `MIN_CONFIDENCE_SESSIONS` aligned sessions.
+   */
+  confidence?: SignalConfidence | null;
+}
+
+export type SignalConfidenceLevel = 'rare' | 'uncommon' | 'common';
+
+/** Spec §8.6: today's discount against the token's own daily discounts of recent sessions. */
+export interface SignalConfidence {
+  level: SignalConfidenceLevel;
+  /** `(mean − today) / std` of the premium: standard deviations deeper than usual. */
+  sigma: number;
+  /** Share (0–100) of past sessions whose discount was smaller than today's. */
+  percentile: number;
+  /** Aligned daily sessions in the history. */
+  sessions: number;
+  meanPremiumPct: number;
+  stdPremiumPct: number;
 }
 
 export interface CommandToken {
@@ -73,6 +100,11 @@ export interface TokenSnapshot {
    * "shortly". Not part of {@link TokenSafetyReport}, so it is optional.
    */
   multiplierEffectiveAtSec?: number | null;
+  /**
+   * The token's daily premiums (percent) vs the NYSE close over recent sessions, oldest first
+   * (spec §8.6). Absent or `null` while unknown, which leaves buy commands without a confidence.
+   */
+  premiumHistoryPct?: readonly number[] | null;
 }
 
 /** One watchlist asset with its Solana tokens and NYSE previous close. */

@@ -307,6 +307,47 @@ describe('onchain endpoints', () => {
   });
 });
 
+describe('onchain history endpoints', () => {
+  it('onchainTokenPools calls the Solana token pools endpoint with a 3600s TTL', async () => {
+    const { client, call, cache } = setup(() => jsonResponse({ data: [] }));
+    await client.onchainTokenPools(MINT);
+    expect(call().url.pathname).toBe(`/api/v3/onchain/networks/solana/tokens/${MINT}/pools`);
+    expect(call().params).toEqual({});
+    expect(cache.ttlOf(`cg:/onchain/networks/solana/tokens/${MINT}/pools`)).toBe(3600);
+  });
+
+  it('onchainPoolOhlcv asks for daily USD candles of one token with a 3600s TTL', async () => {
+    const { client, call, cache } = setup(() =>
+      jsonResponse({ data: { id: 'x', type: 'ohlcv', attributes: { ohlcv_list: [] } } }),
+    );
+    await client.onchainPoolOhlcv(WALLET, {
+      timeframe: 'day',
+      token: MINT,
+      currency: 'usd',
+      limit: 40,
+    });
+    expect(call().url.pathname).toBe(`/api/v3/onchain/networks/solana/pools/${WALLET}/ohlcv/day`);
+    expect(call().params).toEqual({ token: MINT, currency: 'usd', limit: '40' });
+    expect(
+      cache.ttlOf(
+        `cg:/onchain/networks/solana/pools/${WALLET}/ohlcv/day?currency=usd&limit=40&token=${MINT}`,
+      ),
+    ).toBe(3600);
+  });
+
+  it('rejects bad pool addresses and limits before any request', async () => {
+    const { client, fetchMock } = setup(() => jsonResponse({}));
+    await expect(client.onchainPoolOhlcv('nope', { timeframe: 'day' })).rejects.toThrow(
+      CoinGeckoInputError,
+    );
+    await expect(
+      client.onchainPoolOhlcv(WALLET, { timeframe: 'day', limit: 1001 }),
+    ).rejects.toThrow(CoinGeckoInputError);
+    await expect(client.onchainTokenPools('nope')).rejects.toThrow(CoinGeckoInputError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('wallet endpoints', () => {
   it('walletBalances sends networks=solana and caches under cacheKeys.walletBalances', async () => {
     const { client, call, cache } = setup(() => jsonResponse({ data: {} }));

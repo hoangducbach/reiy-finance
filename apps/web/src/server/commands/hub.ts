@@ -23,6 +23,7 @@ import { createLimiter } from '@/server/limit';
 import type { PriceHub, PriceSubscription, PriceTick } from '@/server/streams/prices';
 import type { SafetyHub, SafetySubscription } from '@/server/streams/safety';
 import { DEMO_ASSET_ID, demoAssetSnapshot } from './demo';
+import type { HistoryRequest, PremiumHistoryLoader } from './history';
 import type { DemoAssetSettings } from './demo';
 import { loadWalletPositions, toHoldings } from './holdings';
 import type { WalletPosition } from './holdings';
@@ -50,6 +51,11 @@ export interface CommandHubSettings {
    * at least MIN_RESERVE_USD) take them, deepest reserve first; every other token is polled.
    */
   maxLiveSafety: number;
+  /**
+   * A token whose premium history failed to load is retried after this long. A loaded history
+   * is kept for the rest of its UTC day (spec §8.6: daily, not per tick).
+   */
+  historyRetryMs: number;
   /** Most wallets with a personal overlay; further wallets get the shared feed. */
   maxWalletOverlays: number;
   /**
@@ -66,6 +72,7 @@ export const COMMAND_HUB_DEFAULTS: Readonly<CommandHubSettings> = Object.freeze(
   debounceMs: 250,
   readyTimeoutMs: 5_000,
   maxLiveSafety: 40,
+  historyRetryMs: 60 * 60_000,
   maxWalletOverlays: 200,
   watchlistLeaseMs: 60_000,
 });
@@ -147,6 +154,12 @@ export interface CommandHubOptions {
   inspectSafetyMany: (mints: readonly string[]) => Promise<ReadonlyMap<string, MintSafetyResult>>;
   /** Milliseconds since the epoch. */
   now: () => number;
+  /**
+   * Daily premium history per token (spec §8.6), for the confidence of buy commands. Loaded
+   * once per UTC day for tokens with a reserve of at least MIN_RESERVE_USD; without it buy
+   * commands carry `confidence: null`.
+   */
+  premiumHistory?: PremiumHistoryLoader;
   /**
    * Hackathon devnet demo (DEMO_ASSET_MINT): one fixed asset added to every evaluation and ranked
    * first. Its safety comes live from `safetyHub`, a safety hub on a devnet Connection, so
@@ -245,6 +258,10 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
   const reserves = new Map<string, number>();
   const references = new Map<string, ReferenceClose | null>();
   const safety = new Map<string, TokenSafetyReport>();
+  /** Daily premium history per mint, the UTC day it was loaded and the last attempt. */
+  const histories = new Map<string, number[]>();
+  const historyDay = new Map<string, string>();
+  const historyAttemptAt = new Map<string, number>();
   const liveSafety = new Map<string, LiveSafety>();
   const polledAt = new Map<string, number>();
   let priceSubscription: PriceSubscription | null = null;
@@ -263,6 +280,7 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
       priceUsd: priceOf,
       reserveUsd: (mint) => reserves.get(mint) ?? null,
       safety: (mint) => safety.get(mint) ?? null,
+      premiumHistoryPct: (mint) => histories.get(mint) ?? null,
     });
   }
 
@@ -364,7 +382,16 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
   function setWatchlist(g: number, next: WatchlistAsset[]): void {
     watchlist = next;
     assetOfMint = new Map(next.flatMap((a) => a.tokens.map((t) => [t.mint, a.assetId] as const)));
-    for (const map of [livePrices, restPrices, reserves, safety, polledAt]) {
+    for (const map of [
+      livePrices,
+      restPrices,
+      reserves,
+      safety,
+      polledAt,
+      histories,
+      historyDay,
+      historyAttemptAt,
+    ]) {
       for (const mint of map.keys()) if (!assetOfMint.has(mint)) map.delete(mint);
     }
     const assetIds = new Set(next.map((asset) => asset.assetId));
@@ -516,6 +543,41 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
     await Promise.all(tasks);
   }
 
+  /**
+   * Loads the premium history of deep tokens not loaded today, at most once per
+   * `historyRetryMs` after a failure. Steady state costs nothing: one load per token per UTC day.
+   */
+  async function syncHistory(g: number): Promise<void> {
+    if (!options.premiumHistory) return;
+    const nowMs = now();
+    const day = new Date(nowMs).toISOString().slice(0, 10);
+    const requests: HistoryRequest[] = [];
+    for (const asset of watchlist) {
+      for (const token of asset.tokens) {
+        if ((reserves.get(token.mint) ?? 0) < MIN_RESERVE_USD) continue;
+        if (historyDay.get(token.mint) === day) continue;
+        if (nowMs - (historyAttemptAt.get(token.mint) ?? -Infinity) < cfg.historyRetryMs) continue;
+        requests.push({ mint: token.mint, ticker: asset.ticker });
+      }
+    }
+    if (requests.length === 0) return;
+    for (const request of requests) historyAttemptAt.set(request.mint, nowMs);
+    let loaded: Map<string, number[]>;
+    try {
+      loaded = await options.premiumHistory(requests);
+    } catch (error) {
+      log(`premium history failed: ${describeError(error)}`);
+      return;
+    }
+    if (!isCurrent(g)) return;
+    for (const [mint, premiums] of loaded) {
+      if (!assetOfMint.has(mint)) continue;
+      histories.set(mint, premiums);
+      historyDay.set(mint, day);
+    }
+    scheduleEvaluate();
+  }
+
   async function refresh(g: number): Promise<void> {
     if (refreshingGeneration === g) return;
     refreshingGeneration = g;
@@ -532,7 +594,7 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
       setWatchlist(g, next);
       await Promise.all([refreshMarket(g), refreshReferences(g)]);
       if (!isCurrent(g)) return;
-      await Promise.all([syncSafety(g), demoTask]);
+      await Promise.all([syncSafety(g), demoTask, syncHistory(g)]);
     } finally {
       if (refreshingGeneration === g) refreshingGeneration = -1;
     }
@@ -580,6 +642,7 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
     demoLive = null;
     demoSafety = null;
     for (const map of [livePrices, restPrices, reserves, safety, polledAt]) map.clear();
+    for (const map of [histories, historyDay, historyAttemptAt]) map.clear();
     references.clear();
     watchlist = [];
     assetOfMint = new Map();

@@ -8,6 +8,7 @@ import { createSafetyHub } from '@/server/streams/safety';
 import { DEMO_ASSET_ID } from './demo';
 import { createCommandHub } from './hub';
 import type { CommandHubSettings, CommandListener } from './hub';
+import type { PremiumHistoryLoader } from './history';
 import {
   ASSET_ID,
   NVDAON,
@@ -52,6 +53,7 @@ function setup(
     settings?: Partial<CommandHubSettings>;
     /** Turns demo mode on with this devnet report for the demo mint (`null`: no account). */
     demoReport?: TokenSafetyReport | null;
+    premiumHistory?: PremiumHistoryLoader;
   } = {},
 ) {
   const market: FakeMarket = {
@@ -85,6 +87,7 @@ function setup(
     now: () => Date.now(),
     settings: options.settings,
     log,
+    ...(options.premiumHistory && { premiumHistory: options.premiumHistory }),
     ...(options.demoReport !== undefined && {
       demo: {
         settings: { mint: DEMO_MINT, priceUsd: 99, referenceUsd: 100 },
@@ -291,6 +294,89 @@ describe('command hub: feed', () => {
     await vi.advanceTimersByTimeAsync(300);
     expect(events.upserts.map((c) => c.id)).toEqual([BUY_ID]);
     sub.unsubscribe();
+  });
+});
+
+describe('command hub: premium history (spec §8.6)', () => {
+  /** Ten calm sessions around the close: a 1% discount is far outside them. */
+  const CALM = [0.2, -0.2, 0.2, -0.2, 0.2, -0.2, 0.2, -0.2, 0.2, -0.2];
+
+  it('loads deep tokens once and gives the buy command a confidence and a size', async () => {
+    const premiumHistory = vi.fn<PremiumHistoryLoader>(
+      async (requests) => new Map(requests.map((r) => [r.mint, CALM])),
+    );
+    const { hub } = setup({ premiumHistory });
+    const subscription = await hub.subscribe(recorder().listener);
+
+    expect(premiumHistory).toHaveBeenCalledTimes(1);
+    expect(premiumHistory.mock.calls[0]?.[0]).toEqual([
+      { mint: NVDAX, ticker: 'NVDA' },
+      { mint: NVDAON, ticker: 'NVDA' },
+    ]);
+    expect(subscription.snapshot[0]?.metrics).toMatchObject({
+      maxSizeUsd: 2_500,
+      confidence: { level: 'rare', sessions: 10, percentile: 100 },
+    });
+
+    // Refreshes within the same UTC day do not reload it.
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
+    expect(premiumHistory).toHaveBeenCalledTimes(1);
+    subscription.unsubscribe();
+  });
+
+  it('reloads on the next UTC day', async () => {
+    const premiumHistory = vi.fn<PremiumHistoryLoader>(
+      async (requests) => new Map(requests.map((r) => [r.mint, CALM])),
+    );
+    const { hub } = setup({ premiumHistory });
+    const subscription = await hub.subscribe(recorder().listener);
+    // 13:00 UTC → past midnight UTC.
+    await vi.advanceTimersByTimeAsync(11 * 60 * 60_000 + 60_000);
+    expect(premiumHistory.mock.calls.length).toBeGreaterThanOrEqual(2);
+    subscription.unsubscribe();
+  });
+
+  it('skips shallow tokens and retries a failed token after historyRetryMs only', async () => {
+    const premiumHistory = vi.fn<PremiumHistoryLoader>(async () => new Map());
+    const { hub } = setup({
+      premiumHistory,
+      market: { reserves: { [NVDAX]: '1000000', [NVDAON]: '1000' } },
+      settings: { historyRetryMs: 5 * 60_000 },
+    });
+    const { listener, upserts } = recorder();
+    const subscription = await hub.subscribe(listener);
+    expect(premiumHistory.mock.calls[0]?.[0]).toEqual([{ mint: NVDAX, ticker: 'NVDA' }]);
+    expect(subscription.snapshot[0]?.metrics.confidence).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    expect(premiumHistory).toHaveBeenCalledTimes(1);
+    premiumHistory.mockImplementation(
+      async (requests) => new Map(requests.map((r) => [r.mint, CALM])),
+    );
+    await vi.advanceTimersByTimeAsync(60_000 + 300);
+    expect(premiumHistory).toHaveBeenCalledTimes(2);
+    expect(upserts.at(-1)?.metrics.confidence?.level).toBe('rare');
+    subscription.unsubscribe();
+  });
+
+  it('keeps the feed working when the loader throws', async () => {
+    const premiumHistory = vi.fn<PremiumHistoryLoader>(async () => {
+      throw new Error('boom');
+    });
+    const { hub, log } = setup({ premiumHistory });
+    const subscription = await hub.subscribe(recorder().listener);
+    expect(subscription.snapshot.map((c) => c.id)).toEqual([BUY_ID]);
+    expect(subscription.snapshot[0]?.metrics.confidence).toBeNull();
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('premium history failed'));
+    subscription.unsubscribe();
+  });
+
+  it('gives buy commands no confidence without a loader', async () => {
+    const { hub } = setup();
+    const subscription = await hub.subscribe(recorder().listener);
+    expect(subscription.snapshot[0]?.metrics.confidence).toBeNull();
+    expect(subscription.snapshot[0]?.metrics.maxSizeUsd).toBe(2_500);
+    subscription.unsubscribe();
   });
 });
 

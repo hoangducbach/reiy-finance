@@ -20,6 +20,7 @@ import { AssetTokenLogo } from '@/features/assets/components/asset-token-logo';
 import { useTokenSafety } from '@/features/assets/hooks';
 import { describeSafety } from '@/features/assets/safety-text';
 import { actionLabel } from '@/features/commands/components/command-card';
+import { SignalTags } from '@/features/commands/components/signal-tags';
 import {
   formatCloseDate,
   formatCompactUsd,
@@ -109,6 +110,7 @@ export function CommandStage({ command, onAction, onWhy }: CommandStageProps) {
           <p className="max-w-[62ch] text-base leading-relaxed text-muted-foreground">
             {whySentence(command)}
           </p>
+          <SignalTags command={command} />
         </div>
         {/* Decoration: the ticker is in the text beside it. Small, 2D until WebGL is ready. */}
         <TokenCoin

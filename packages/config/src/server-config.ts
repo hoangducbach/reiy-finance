@@ -54,6 +54,11 @@ export interface ServerConfig {
     /** MVP feed. Wins over Finnhub when both keys are set. */
     readonly marketstackApiKey?: string;
     readonly marketstackBaseUrl: string;
+    /**
+     * MARKETSTACK_HISTORY: daily close history for signal confidence. Off by default because
+     * Marketstack counts each ticker in a request as one request (free plan: 100 a month).
+     */
+    readonly marketstackHistory: boolean;
     readonly finnhubApiKey?: string;
     readonly finnhubBaseUrl: string;
     readonly commercialApiKey?: string;
@@ -287,6 +292,12 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
           commercialRaw,
           'must be "true" or "false"',
         ) === 'true';
+  const historyRaw = read('MARKETSTACK_HISTORY');
+  const marketstackHistory =
+    historyRaw === undefined
+      ? false
+      : parse('MARKETSTACK_HISTORY', booleanSchema, historyRaw, 'must be "true" or "false"') ===
+        'true';
   // MVP mode needs one end-of-day/quote feed: Marketstack (preferred) or Finnhub.
   const marketstackApiKey = read('MARKETSTACK_API_KEY');
   const finnhubApiKey = read('FINNHUB_API_KEY');
@@ -397,6 +408,7 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
       useCommercialFeed,
       ...(marketstackApiKey !== undefined && { marketstackApiKey }),
       marketstackBaseUrl: stripTrailingSlash(marketstackBaseUrl),
+      marketstackHistory,
       ...(finnhubApiKey !== undefined && { finnhubApiKey }),
       finnhubBaseUrl: stripTrailingSlash(finnhubBaseUrl),
       ...(commercialApiKey !== undefined && { commercialApiKey }),

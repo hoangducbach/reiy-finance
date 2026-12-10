@@ -12,6 +12,31 @@ describe('whySentence', () => {
     expect(sentence.trim().split(/(?<=\.)\s+(?=[A-Z])/)).toHaveLength(1);
   });
 
+  it('adds one clause when the discount is rare or uncommon, none when common or unknown', () => {
+    const withConfidence = (level: 'rare' | 'uncommon' | 'common', percentile: number) =>
+      makeCommand({
+        metrics: {
+          ...makeCommand().metrics,
+          confidence: {
+            level,
+            sigma: 2.1,
+            percentile,
+            sessions: 21,
+            meanPremiumPct: 0,
+            stdPremiumPct: 0.4,
+          },
+        },
+      });
+    expect(whySentence(withConfidence('rare', 100))).toBe(
+      "SPYX costs $594.00, 1.0% less than S&P 500 ETF's NYSE close of $600.00 on Dec 8, and $5.0M is available to trade; none of the last 21 NYSE sessions saw a gap this deep.",
+    );
+    expect(whySentence(withConfidence('uncommon', 85.7))).toMatch(
+      /; only 3 of the last 21 NYSE sessions saw a gap this deep\.$/,
+    );
+    expect(whySentence(withConfidence('common', 40))).not.toContain('sessions');
+    expect(whySentence(makeCommand())).not.toContain('sessions');
+  });
+
   it('says which way an off-hours gap goes', () => {
     const gap = makeCommand({
       type: 'off_hours_gap',

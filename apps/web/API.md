@@ -369,11 +369,33 @@ interface Command {
     premiumPct: number | null;
     reserveUsd: number | null;
     session: 'REGULAR' | 'PRE_MARKET' | 'AFTER_HOURS' | 'CLOSED';
+    // buy_below_reference only (absent on other types), spec §8.6:
+    maxSizeUsd?: number | null; // largest order with estimated impact ≤ 0.5%, rounded down
+    impactAt20Pct?: number | null; // estimated impact in percent of the $20 suggested order
+    confidence?: {
+      level: 'rare' | 'uncommon' | 'common'; // sigma ≥ 2, ≥ 1, else
+      sigma: number; // (mean − today) / std of the daily premium: σ deeper than usual
+      percentile: number; // 0–100: share of past sessions with a smaller discount
+      sessions: number; // aligned daily sessions, at least 10
+      meanPremiumPct: number;
+      stdPremiumPct: number;
+    } | null; // null: under 10 sessions, flat history, no Marketstack key or a failed load
   };
   severity: 'info' | 'opportunity' | 'warning';
   updatedAt: string; // ISO
 }
 ```
+
+Buy signals (spec §8.6): `maxSizeUsd` and `impactAt20Pct` come from the token's DEX reserve
+`R` with a constant-product estimate, `impact(x) = x / (R/2 + x)`; no extra upstream call.
+`confidence` compares today's premium with the token's daily premiums over about 21 NYSE
+sessions: GeckoTerminal daily OHLCV of the token's deepest pool
+(`/onchain/networks/solana/tokens/{mint}/pools`, then `/pools/{pool}/ohlcv/day`) against daily NYSE closes from one batched
+Marketstack `GET /v2/eod` request for every ticker, cached until the next end-of-day bar. The hub
+loads each deep token's history once per UTC day (1 h retry after a failure), not per tick; a
+change of these fields is an `upsert` like any other metric. Ranking uses `confidence.sigma` only
+to break exact score ties. `confidence` is always null unless the server sets
+`MARKETSTACK_HISTORY=true`: Marketstack counts each ticker as one request.
 
 How the server builds the feed (one command hub per process, started by the first stream client
 and stopped when the last one leaves):

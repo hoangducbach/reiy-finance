@@ -16,7 +16,7 @@ export {
 export type { FinnhubAdapterOptions } from './finnhub.js';
 export { createCommercialAdapter } from './commercial.js';
 export type { CommercialAdapterOptions, CommercialProvider } from './commercial.js';
-export { createReferencePriceAdapter } from './factory.js';
+export { createDailyCloseHistory, createReferencePriceAdapter } from './factory.js';
 export type { ReferencePriceAdapterOptions } from './factory.js';
 export {
   createMarketstackAdapter,
@@ -27,3 +27,11 @@ export {
   toMarketstackSymbol,
 } from './marketstack.js';
 export type { MarketstackAdapterOptions } from './marketstack.js';
+export {
+  createMarketstackHistory,
+  MARKETSTACK_HISTORY_DAYS,
+  MARKETSTACK_HISTORY_FAILURE_KEY,
+  MARKETSTACK_HISTORY_MAX_SYMBOLS,
+  marketstackHistoryCacheKey,
+} from './marketstack-history.js';
+export type { DailyCloseHistory, MarketstackHistoryOptions } from './marketstack-history.js';

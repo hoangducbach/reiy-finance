@@ -439,6 +439,50 @@ function walletPnl(wallet) {
   };
 }
 
+/**
+ * Daily history for the Command Feed confidence (spec §8.6). Only the ETF's tokens have a pool;
+ * its address is the mint itself, so the OHLCV route knows the token. Their daily closes sit
+ * ±0.2% around the $600 NYSE close (Marketstack mock), so today's 1% discount is rare.
+ */
+const HISTORY_CLOSE = catalog.referencePrice.closes[FEED.ticker];
+
+function tokenPools(mint) {
+  const token = COMMAND_FEED_TOKENS.find((candidate) => candidate.mint === mint);
+  if (!token) return [];
+  return [
+    {
+      id: `solana_${mint}`,
+      type: 'pool',
+      attributes: {
+        address: mint,
+        name: `${token.symbol} / USDC`,
+        reserve_in_usd: token.reserveUsd,
+      },
+      relationships: {
+        base_token: { data: { id: `solana_${mint}`, type: 'token' } },
+        quote_token: { data: { id: `solana_${USDC_MINT}`, type: 'token' } },
+      },
+    },
+  ];
+}
+
+function poolOhlcv(pool, token, limit) {
+  if (!COMMAND_FEED_TOKENS.some((candidate) => candidate.mint === pool))
+    throw notFound(`pool ${pool}`);
+  if (token !== pool) throw new HttpError(400, { error: 'token must be the pool token' });
+  const DAY_S = 24 * 60 * 60;
+  const today = Math.floor(Date.now() / 1000 / DAY_S) * DAY_S;
+  const rows = [];
+  for (let i = 0; i < limit; i += 1) {
+    const day = today - i * DAY_S;
+    const close = HISTORY_CLOSE * ((day / DAY_S) % 2 === 0 ? 1.002 : 0.998);
+    rows.push([day, close, close, close, close, 1000]);
+  }
+  return {
+    data: { id: `e2e-${pool}`, type: 'ohlcv_request_response', attributes: { ohlcv_list: rows } },
+  };
+}
+
 function notFound(what) {
   return new HttpError(404, { error: `${what} not found` });
 }
@@ -532,6 +576,16 @@ export function handleCoinGecko({ method, path, searchParams, headers }) {
 
   // /onchain/...
   if (segments[0] === 'onchain') {
+    // /onchain/networks/{network}/tokens/{address}/pools and .../pools/{pool}/ohlcv/day
+    if (segments[1] === 'networks' && segments[3] === 'tokens' && segments[5] === 'pools') {
+      requireSolanaNetwork(segments[2]);
+      return { status: 200, body: { data: tokenPools(segments[4]) } };
+    }
+    if (segments[1] === 'networks' && segments[3] === 'pools' && segments[5] === 'ohlcv') {
+      requireSolanaNetwork(segments[2]);
+      if (segments[6] !== 'day') throw notFound(`timeframe ${segments[6]}`);
+      return { status: 200, body: poolOhlcv(segments[4], q('token'), Number(q('limit') ?? 100)) };
+    }
     // /onchain/simple/networks/{network}/token_price/{addresses}
     if (segments[1] === 'simple' && segments[2] === 'networks' && segments[4] === 'token_price') {
       requireSolanaNetwork(segments[3]);

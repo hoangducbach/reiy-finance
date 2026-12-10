@@ -3,7 +3,10 @@ import type { Cache } from '@reiy/cache';
 import { UpstreamError } from '@reiy/core';
 import { CoinGeckoInputError, SOLANA_NETWORK, assertId, assertSolanaAddress } from './helpers.js';
 import type {
+  OnchainPoolOhlcvParams,
+  OnchainPoolOhlcvResponse,
   OnchainTokenInfoResponse,
+  OnchainTokenPoolsResponse,
   OnchainTokenPriceResponse,
   OnchainTokenPrices,
   OnchainTopHoldersParams,
@@ -54,6 +57,10 @@ export const COINGECKO_TTL = {
   tokenPrice: 15,
   tokenInfo: 300,
   topHolders: 600,
+  /** Not in the spec; a token's pool ranking changes slowly. */
+  tokenPools: 3600,
+  /** Daily candles (spec §8.6): a new one completes once a day, at 00:00 UTC. */
+  poolOhlcvDay: 3600,
   walletBalances: 30,
   walletPnl: 60,
 } as const;
@@ -93,6 +100,13 @@ export interface CoinGeckoClient {
     address: string,
     params?: OnchainTopHoldersParams,
   ): Promise<OnchainTopHoldersResponse>;
+  /** Top pools of a Solana token (`/onchain/networks/solana/tokens/{address}/pools`). */
+  onchainTokenPools(address: string): Promise<OnchainTokenPoolsResponse>;
+  /** Candles of a Solana pool (`/onchain/networks/solana/pools/{pool}/ohlcv/{timeframe}`). */
+  onchainPoolOhlcv(
+    poolAddress: string,
+    params: OnchainPoolOhlcvParams,
+  ): Promise<OnchainPoolOhlcvResponse>;
   walletBalances(address: string): Promise<WalletBalancesResponse>;
   walletPnl(address: string): Promise<WalletPnlResponse>;
 }
@@ -322,6 +336,30 @@ export function createCoinGeckoClient(options: CoinGeckoClientOptions): CoinGeck
         `/onchain/networks/${SOLANA_NETWORK}/tokens/${mint}/top_holders`,
         query,
         COINGECKO_TTL.topHolders,
+      );
+    },
+
+    async onchainTokenPools(address) {
+      const mint = assertSolanaAddress(address, 'token address');
+      return cached(
+        `/onchain/networks/${SOLANA_NETWORK}/tokens/${mint}/pools`,
+        {},
+        COINGECKO_TTL.tokenPools,
+      );
+    },
+
+    async onchainPoolOhlcv(poolAddress, params) {
+      const pool = assertSolanaAddress(poolAddress, 'pool address');
+      if (params.timeframe !== 'day') throw new CoinGeckoInputError("timeframe must be 'day'");
+      const { limit } = params;
+      if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 1000)) {
+        throw new CoinGeckoInputError('limit must be an integer between 1 and 1000');
+      }
+      const query = pick(params, ['token', 'currency', 'limit']);
+      return cached(
+        `/onchain/networks/${SOLANA_NETWORK}/pools/${pool}/ohlcv/${params.timeframe}`,
+        query,
+        COINGECKO_TTL.poolOhlcvDay,
       );
     },
 

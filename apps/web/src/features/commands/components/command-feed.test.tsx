@@ -111,6 +111,20 @@ const alert: Command = makeCommand({
   },
 });
 
+/** A buy with the spec §8.6 sizing and confidence. */
+const SIGNALS = {
+  maxSizeUsd: 12_000,
+  impactAt20Pct: 0.0008,
+  confidence: {
+    level: 'rare' as const,
+    sigma: 2.14,
+    percentile: 100,
+    sessions: 21,
+    meanPremiumPct: -0.05,
+    stdPremiumPct: 0.44,
+  },
+};
+
 beforeAll(() => {
   // Exit animations finish at once, so removed cards leave the DOM on the next frame.
   MotionGlobalConfig.skipAnimations = true;
@@ -168,6 +182,43 @@ describe('CommandFeed', () => {
     // The session chip reads the first command's metrics.
     expect(screen.getByText('NYSE open')).toBeTruthy();
     expect(screen.getByText(/^updated /)).toBeTruthy();
+  });
+
+  it("shows a buy command's size and confidence as tags, with a one-sentence tooltip", async () => {
+    renderFeed();
+    const signalled = { ...buy, metrics: { ...buy.metrics, ...SIGNALS } };
+    emit('snapshot', { commands: [signalled, alert] });
+
+    const [buyCard, alertCard] = screen.getAllByRole('article');
+    const tags = within(buyCard!).getByRole('list', { name: 'Order size and signal strength' });
+    expect(within(tags).getByText('Size ≤ $12,000 · impact <0.01% at $20')).toBeTruthy();
+    // The level is a word, not a colour; the tooltip says what it means.
+    const tag = within(tags).getByRole('button', { name: /^Rare · 2\.1σ\. Today's discount/ });
+    expect(tag.textContent).toBe('Rare · 2.1σ');
+    await userEvent.hover(tag);
+    expect(
+      (await screen.findAllByText(/2\.1 standard deviations deeper than this token's usual gap/))
+        .length,
+    ).toBeGreaterThan(0);
+    // Not on alerts, and not on a buy that carries neither.
+    expect(
+      within(alertCard!).queryByRole('list', { name: 'Order size and signal strength' }),
+    ).toBeNull();
+  });
+
+  it('shows no signal tags when a buy has no sizing or confidence', () => {
+    renderFeed();
+    emit('snapshot', { commands: [buy] });
+    expect(screen.queryByRole('list', { name: 'Order size and signal strength' })).toBeNull();
+  });
+
+  it('shows the size alone while the confidence is unknown', () => {
+    renderFeed();
+    const sized = { ...buy, metrics: { ...buy.metrics, ...SIGNALS, confidence: null } };
+    emit('snapshot', { commands: [sized] });
+    const tags = screen.getByRole('list', { name: 'Order size and signal strength' });
+    expect(within(tags).getByText('Size ≤ $12,000 · impact <0.01% at $20')).toBeTruthy();
+    expect(within(tags).queryByRole('button')).toBeNull();
   });
 
   it('shows the stock logo with the issuer badge left of the asset name, decoratively', async () => {

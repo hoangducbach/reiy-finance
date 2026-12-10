@@ -312,6 +312,38 @@ describe('ranking', () => {
     expect(command && commandScore(command)).toBeCloseTo(12, 9);
   });
 
+  it('breaks an exact score tie on the confidence, never a score difference', () => {
+    const calm = [0.2, -0.2, 0.2, -0.2, 0.2, -0.2, 0.2, -0.2, 0.2, -0.2];
+    const usual = [-2.2, -1.8, -2.2, -1.8, -2.2, -1.8, -2.2, -1.8, -2.2, -1.8];
+    // Same price and reserve, so the same score; "a-usual" would win the id tie-break.
+    const tied = run([
+      pricedAsset('a-usual', 98, { premiumHistoryPct: usual }),
+      pricedAsset('b-rare', 98, { premiumHistoryPct: calm }),
+      pricedAsset('c-none', 98),
+    ]);
+    expect(tied.commands.map((c) => c.assetId)).toEqual(['b-rare', 'a-usual', 'c-none']);
+
+    // A larger score still wins over a rarer discount.
+    const scored = run([
+      pricedAsset('rare', 98, { premiumHistoryPct: calm }),
+      pricedAsset('deeper', 97, { premiumHistoryPct: usual }),
+    ]);
+    expect(scored.commands.map((c) => c.assetId)).toEqual(['deeper', 'rare']);
+  });
+
+  it('upserts a buy when its confidence arrives', () => {
+    const calm = [0.2, -0.2, 0.2, -0.2, 0.2, -0.2, 0.2, -0.2, 0.2, -0.2];
+    const first = run([nvidiaAt(99)]);
+    expect(first.commands[0]?.metrics.confidence).toBeNull();
+    const withHistory = asset({
+      tokens: [token({ mint: NVDAX, priceUsd: 99, premiumHistoryPct: calm })],
+    });
+    const second = run([withHistory], { now: T0 + 1, previous: first.state });
+    expect(second.upserts.map((c) => c.metrics.confidence?.level)).toEqual(['rare']);
+    const third = run([withHistory], { now: T0 + 2, previous: second.state });
+    expect(third.upserts).toEqual([]);
+  });
+
   it('ranks a deeper pool first at the same premium', () => {
     const result = run([
       pricedAsset('shallow', 98, { reserveUsd: 30_000 }),

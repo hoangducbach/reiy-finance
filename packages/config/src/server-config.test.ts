@@ -101,6 +101,7 @@ describe('loadServerConfig', () => {
         useCommercialFeed: false,
         finnhubApiKey: SECRETS.FINNHUB_API_KEY,
         marketstackBaseUrl: MARKETSTACK_DEFAULT_BASE_URL,
+        marketstackHistory: false,
         finnhubBaseUrl: 'https://finnhub.example.com/api/v1',
         commercialApiKey: SECRETS.COMMERCIAL_TRADFI_API_KEY,
       },
@@ -130,6 +131,7 @@ describe('loadServerConfig', () => {
       useCommercialFeed: false,
       finnhubApiKey: SECRETS.FINNHUB_API_KEY,
       marketstackBaseUrl: MARKETSTACK_DEFAULT_BASE_URL,
+      marketstackHistory: false,
       finnhubBaseUrl: FINNHUB_DEFAULT_BASE_URL,
     });
   });
@@ -463,6 +465,23 @@ describe('loadServerConfig', () => {
     });
   });
 
+  describe('marketstack history', () => {
+    it('is off by default', () => {
+      expect(loadServerConfig(validEnv({})).tradfi.marketstackHistory).toBe(false);
+    });
+
+    it('turns on with MARKETSTACK_HISTORY=true', () => {
+      expect(
+        loadServerConfig(validEnv({ MARKETSTACK_HISTORY: 'true' })).tradfi.marketstackHistory,
+      ).toBe(true);
+    });
+
+    it('rejects other values', () => {
+      const error = loadError(validEnv({ MARKETSTACK_HISTORY: 'yes' }));
+      expect(error.issues.map((issue) => issue.variable)).toEqual(['MARKETSTACK_HISTORY']);
+    });
+  });
+
   describe('tradfi', () => {
     it('requires the commercial key and not Finnhub in commercial mode', () => {
       const config = loadServerConfig(
@@ -475,6 +494,7 @@ describe('loadServerConfig', () => {
       expect(config.tradfi).toEqual({
         useCommercialFeed: true,
         marketstackBaseUrl: MARKETSTACK_DEFAULT_BASE_URL,
+        marketstackHistory: false,
         finnhubBaseUrl: FINNHUB_DEFAULT_BASE_URL,
         commercialApiKey: SECRETS.COMMERCIAL_TRADFI_API_KEY,
       });

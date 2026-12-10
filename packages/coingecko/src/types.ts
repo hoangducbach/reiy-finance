@@ -445,3 +445,62 @@ export interface WalletPnlResponse {
     };
   };
 }
+
+// ---------------------------------------------------------------------------
+// GET /onchain/networks/{network}/tokens/{address}/pools
+// ---------------------------------------------------------------------------
+
+export interface OnchainRelationship {
+  data?: { id: string; type: string } | null;
+}
+
+export interface OnchainPool {
+  /** `{network}_{pool address}`, e.g. `solana_8sLb…`. */
+  id: string;
+  type: string;
+  attributes: {
+    address: string;
+    name: string;
+    /** USD decimal string; `null` when unknown. */
+    reserve_in_usd: string | null;
+    base_token_price_usd?: string | null;
+    quote_token_price_usd?: string | null;
+  };
+  relationships?: {
+    /** `data.id` is `{network}_{token address}`. */
+    base_token?: OnchainRelationship;
+    quote_token?: OnchainRelationship;
+    dex?: OnchainRelationship;
+  };
+}
+
+export interface OnchainTokenPoolsResponse {
+  data: OnchainPool[];
+}
+
+// ---------------------------------------------------------------------------
+// GET /onchain/networks/{network}/pools/{pool_address}/ohlcv/{timeframe}
+// ---------------------------------------------------------------------------
+
+export interface OnchainPoolOhlcvParams {
+  /** Only daily candles are used (spec §8.6). */
+  timeframe: 'day';
+  /** `base`, `quote` or a token address: whose price the candles show. */
+  token?: string;
+  currency?: 'usd' | 'token';
+  /** Candles to return; the API allows at most 1000. */
+  limit?: number;
+}
+
+export interface OnchainPoolOhlcvResponse {
+  data: {
+    id: string;
+    type: string;
+    /** `[unixSeconds, open, high, low, close, volume]`, newest first. */
+    attributes: { ohlcv_list: number[][] };
+  };
+  meta?: {
+    base?: { address?: string; symbol?: string; name?: string };
+    quote?: { address?: string; symbol?: string; name?: string };
+  };
+}

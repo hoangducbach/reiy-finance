@@ -67,6 +67,14 @@ measured data (no AI), and every number in the text comes from the same data sna
   the regular session the stock trades live, so a gap to yesterday's close mostly means the stock
   moved today, not that the token is cheap. Buy and gap commands leave at the opening bell at
   once; discounts are buy commands and premiums are gap commands, so an asset never gets both.
+- **Two signals on every buy** (spec §8.6), shown as tags such as _"Size ≤ $12,000 · impact
+  <0.01% at $20"_ and _"Rare · 2.1σ"_:
+
+  | Signal         | Formula                                                                                                      | Data                                                                                                                                             |
+  | -------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+  | Suggested size | `impact(x) = x / (R/2 + x)`; `maxSize = I·(R/2)/(1−I)` with `I = 0.5%`, rounded down                         | DEX reserve `R` already in the feed; no extra call. An estimate: Jupiter's quote is what you sign                                                |
+  | Confidence     | `sigma = (mean − today) / std` of the daily premium vs the NYSE close; rare ≥ 2σ, uncommon ≥ 1σ, else common | GeckoTerminal daily OHLCV + one batched Marketstack request a day, opt-in with `MARKETSTACK_HISTORY=true`; ≥ 10 sessions or no confidence at all |
+
 - **Hysteresis and a 10 s minimum display time** keep commands from flickering.
 - **Symbols** are shown one way everywhere: xStocks `NVDAx`, Ondo `NVDAon`, others uppercase.
 - **Universe:** the top 20 stocks and ETFs by tokenized market cap that have a Solana token.

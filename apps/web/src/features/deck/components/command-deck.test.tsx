@@ -359,6 +359,44 @@ describe('CommandDeck', () => {
     );
   });
 
+  it('shows the size and confidence tags on stage for a buy that has them', async () => {
+    await renderDeck();
+    const signalled = {
+      ...buy,
+      metrics: {
+        ...buy.metrics,
+        maxSizeUsd: 3_200,
+        impactAt20Pct: 0.12,
+        confidence: {
+          level: 'uncommon' as const,
+          sigma: 1.4,
+          percentile: 85.7,
+          sessions: 21,
+          meanPremiumPct: -0.3,
+          stdPremiumPct: 0.5,
+        },
+      },
+    };
+    emit('snapshot', { commands: [signalled, alert] });
+
+    const stage = screen.getByTestId('stage');
+    const tags = within(stage).getByRole('list', { name: 'Order size and signal strength' });
+    expect(within(tags).getByText('Size ≤ $3,200 · impact 0.1% at $20')).toBeTruthy();
+    expect(within(tags).getByRole('button', { name: /^Uncommon · 1\.4σ\./ })).toBeTruthy();
+    expect(
+      within(stage).getByText(/; only 3 of the last 21 NYSE sessions saw a gap this deep\.$/),
+    ).toBeTruthy();
+  });
+
+  it('shows no signal tags on stage without the data', async () => {
+    await renderDeck();
+    emit('snapshot', { commands: [buy] });
+    const stage = screen.getByTestId('stage');
+    expect(
+      within(stage).queryByRole('list', { name: 'Order size and signal strength' }),
+    ).toBeNull();
+  });
+
   it('shows the rail counts from the feed, the watchlist and the wallet', async () => {
     await renderDeck({ ...UNAVAILABLE_WALLET_SESSION, status: 'signed-in', address: WALLET });
     emit('snapshot', { commands: [buy, alert, gap] });

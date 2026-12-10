@@ -8,6 +8,21 @@ function size(premiumPct: number): string {
 }
 
 /**
+ * The one clause the confidence adds (spec §8.6), only when the discount is unusual: a common
+ * discount is already said by the tag.
+ */
+function rarity(command: Command): string {
+  const confidence = command.metrics.confidence;
+  if (!confidence || confidence.level === 'common') return '';
+  const { sessions } = confidence;
+  // `percentile` is the share of sessions with a smaller discount; the rest were at least as deep.
+  const asDeep = Math.round(((100 - confidence.percentile) / 100) * sessions);
+  return asDeep === 0
+    ? `; none of the last ${sessions} NYSE sessions saw a gap this deep`
+    : `; only ${asDeep} of the last ${sessions} NYSE sessions saw a gap this deep`;
+}
+
+/**
  * ONE plain-language sentence that says why the command exists, built only from its metrics
  * (spec §8.1: every number comes from the same snapshot). No jargon: "NYSE close" is the one term,
  * and it always carries its date.
@@ -27,7 +42,7 @@ export function whySentence(command: Command): string {
           metrics.reserveUsd !== null
             ? `, and ${formatCompactUsd(metrics.reserveUsd)} is available to trade`
             : '';
-        return `${token.symbol} costs ${price}, ${size(premium)} less than ${assetName}'s NYSE close of ${closeText}${depth}.`;
+        return `${token.symbol} costs ${price}, ${size(premium)} less than ${assetName}'s NYSE close of ${closeText}${depth}${rarity(command)}.`;
       }
       return `${token.symbol} trades below ${assetName}'s last NYSE close.`;
     }

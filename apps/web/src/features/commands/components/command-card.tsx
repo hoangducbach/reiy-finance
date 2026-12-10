@@ -25,6 +25,7 @@ import {
 import { AssetTokenLogo } from '@/features/assets/components/asset-token-logo';
 import { formatUsd } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { SignalTags } from './signal-tags';
 
 /**
  * `glow` is the cursor spotlight (MagicCard): mostly white, tinted by the signal at low strength,
@@ -166,6 +167,8 @@ export const CommandCard = memo(function CommandCard({
               {command.title}
             </button>
           </h3>
+
+          <SignalTags command={command} className="-mt-2" />
 
           <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs text-muted-foreground tabular-nums">

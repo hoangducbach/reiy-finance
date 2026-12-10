@@ -62,6 +62,8 @@ services:
       # requires). The Finnhub mock stays for its own sanity tests; the BFF does not use it here.
       MARKETSTACK_API_KEY: *marketstack-key
       MARKETSTACK_BASE_URL: http://mock-upstream:4010/marketstack/v2
+      # The mock has no quota: exercise signal confidence end to end.
+      MARKETSTACK_HISTORY: 'true'
       USE_COMMERCIAL_TRADFI_FEED: 'false'
       # No UPSTASH_* variables: the BFF uses its in-memory cache.
       HOSTNAME: 0.0.0.0

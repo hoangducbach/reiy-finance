@@ -217,10 +217,34 @@ describe('buildCommand', () => {
         premiumPct: premiumPct(99.2, 100),
         reserveUsd: 50_000,
         session: 'CLOSED',
+        // 0.005 * 25,000 / 0.995 = 125.6… → 120; 20 / (25,000 + 20).
+        maxSizeUsd: 120,
+        impactAt20Pct: (20 / 25_020) * 100,
+        confidence: null,
       },
       severity: 'opportunity',
       updatedAt: UPDATED_AT,
     });
+  });
+
+  it("rates a buy against the token's premium history", () => {
+    const history = [0.2, -0.2, 0.2, -0.2, 0.2, -0.2, 0.2, -0.2, 0.2, -0.2];
+    const a = asset({
+      tokens: [token({ mint: NVDAX, priceUsd: 99, premiumHistoryPct: history })],
+    });
+    expect(commandFor('buy_below_reference', a).metrics.confidence).toMatchObject({
+      level: 'rare',
+      sessions: 10,
+      percentile: 100,
+    });
+  });
+
+  it('adds sizing and confidence to buy commands only', () => {
+    const gap = asset({ tokens: [token({ mint: NVDAX, priceUsd: 102 })] });
+    const metrics = commandFor('off_hours_gap', gap).metrics;
+    expect(metrics).not.toHaveProperty('maxSizeUsd');
+    expect(metrics).not.toHaveProperty('impactAt20Pct');
+    expect(metrics).not.toHaveProperty('confidence');
   });
 
   it('keeps a missing asset logo as null', () => {

@@ -579,7 +579,8 @@ UI multiplier must be confirmed live before demo; until then the multiplier is s
 premium.
 
 Ranking: `safety_alert` for tokens the wallet holds first; then by `|premiumPct| ×
-log10(reserveUsd)`. The feed shows at most 5 commands. A command stays at least 10 s once shown.
+log10(reserveUsd)`; exact score ties break on the buy's confidence (§8.6, larger `sigma` first),
+then on the id. The feed shows at most 5 commands. A command stays at least 10 s once shown.
 Command ids are deterministic (`{type}:{assetId}:{mint}`), so updates replace rather than add.
 
 Demo mode (hackathon only): when `DEMO_ASSET_MINT` is set, the feed also carries "Reiy Demo Stock
@@ -608,6 +609,85 @@ moment works in every session.
 Yield on idle cash through tokenized T-bills (USDY) and borrowing USDC against tokenized stocks
 (Kamino) stay on the roadmap slide: both need new protocol integrations and add risk the demo
 cannot cover in time.
+
+### 8.6. Buy signals: suggested size and confidence
+
+Every `buy_below_reference` command carries two deterministic signals in its `metrics`, so a
+newcomer sees how much to buy and a trader sees how unusual the discount is. Both are pure
+functions in `@reiy/core` (`commands/sizing.ts`, `commands/confidence.ts`). Other command types
+never carry these fields.
+
+**Suggested size (`maxSizeUsd`, `impactAt20Pct`).** No extra Jupiter call: the estimate uses the
+token's DEX reserve `R` (CoinGecko `total_reserve_in_usd`, already in the snapshot). Model: one
+constant-product pool (`x · y = k`) with half of `R` on the USDC side, `X = R / 2`. Buying with
+`x` USD returns `Y·x / (X + x)` tokens instead of the `x / P` the spot price promises, so the share
+of the output lost to price impact is
+
+    impact(x) = x / (R/2 + x)
+    maxSize   = I · (R/2) / (1 − I),  I = MAX_IMPACT_PCT = 0.5%
+
+`maxSizeUsd` is `maxSize` rounded down to two significant digits (whole dollars below $100), so
+the rounded size still stays under the cap; `impactAt20Pct` is `impact($20)` in percent. Examples:
+R = $25,000 → $62; R = $1M → $2,500; R = $5M → $12,000. Splitting an order across several
+constant-product pools at one price behaves like one pool with their summed reserves, which is
+why the total reserve is the input. Limits: concentrated-liquidity pools (Orca Whirlpools,
+Meteora DLMM, Raydium CLMM) fill small orders better and large ones can leave their range; RFQ
+makers (JupiterZ, used for Ondo) quote outside the pools; pool fees and a SOL hop are ignored.
+It sizes an order; the Jupiter quote at `prepare` stays the number the user signs.
+
+**Confidence (`confidence`).** How unusual today's discount is against the token's own history:
+
+- Data, loaded once per UTC day per token with a reserve ≥ $25,000 (`historyRetryMs`, 1 h, after
+  a failure), never per tick:
+  - token closes: GeckoTerminal daily OHLCV of the token's deepest pool by `reserve_in_usd`
+    (`GET /onchain/networks/solana/tokens/{mint}/pools`, then
+    `GET /onchain/networks/solana/pools/{pool}/ohlcv/day?token={mint}&currency=usd&limit=35`;
+    1 h cache each). The token-address OHLCV endpoint is paid-only, the pool one is not. These are
+    `/onchain/*` data, so the commands stream keeps its `attribution` field (invariant 6).
+  - NYSE closes: ONE batched Marketstack request for every watchlist ticker,
+    `GET /v2/eod?symbols=A,B,…&date_from={today − 30 days}&limit=1000` (`close`, not `adj_close`,
+    like the reference), cached per symbol in the shared cache (Upstash in production) until the
+    next end-of-day bar is due (20:00 ET on the next NYSE trading day). Unknown symbols are cached
+    as empty series. After a failed request no new one is sent until that same time.
+- Alignment: the token's daily candle of UTC day `d` closes at 00:00 UTC of `d + 1` (19:00 or
+  20:00 New York), after the NYSE close of `d`, so `premium_d = tokenClose_d / nyseClose_d − 1` is an
+  after-hours price against that day's close, the same comparison the live command makes. Only
+  dates with both closes count; today's open candle never does; samples beyond ±20% are dropped
+  as splits or multiplier changes, not market discounts.
+- Statistics over the `n` aligned sessions: mean `m`, sample standard deviation `s` (n − 1),
+  `sigma = (m − premium_today) / s` (standard deviations deeper than usual; negative when
+  shallower), `percentile` = share of sessions whose premium was above today's (today's discount
+  was deeper than on that share). Level: `rare` when `sigma ≥ 2`, `uncommon` when `sigma ≥ 1`,
+  else `common`.
+- `confidence: null` with fewer than 10 aligned sessions (`MIN_CONFIDENCE_SESSIONS`), a flat
+  history, `MARKETSTACK_HISTORY` off (the default), no Marketstack key (Finnhub and commercial
+  feeds have no history adapter) or a failed load. Reiy never invents a history.
+
+Ranking uses confidence only to break exact score ties (§8.3): safety and the premium score keep
+deciding the order, and scores are floats, so in practice the ranking is unchanged.
+
+Request budget:
+
+| Source                                      | Calls                                                      | Per month (about)      |
+| ------------------------------------------- | ---------------------------------------------------------- | ---------------------- |
+| Marketstack `/eod`                          | 1 batched request per NYSE trading day, 1 count per ticker | about 420 (20 tickers) |
+| Marketstack `/eod/latest` (§6.2, unchanged) | 1 per trading day plus hourly retries, 1 count per ticker  | about 420+             |
+| CoinGecko pools + OHLCV                     | 2 per deep token per UTC day (≤ 40 tokens)                 | ≤ 2,400                |
+
+Marketstack counts every ticker in a request as one request ("if a given API request contains 5
+tickers, 5 API requests will be consumed", marketstack.com FAQ). Batching saves round trips, not
+quota. So the history is opt-in: `MARKETSTACK_HISTORY=true` turns it on, and the default `false`
+leaves `confidence` null. Turn it on only with a paid Marketstack plan. Note that the reference
+closes of §6.2 alone already exceed the free plan's 100 requests a month at about 20 tickers. A
+restart with the in-memory cache (no Upstash) re-reads history once.
+
+Needs live confirmation (checked only against docs.coingecko.com, the Marketstack docs and the
+keyless public API, which refuses `/tokens/{mint}/pools` without a key):
+
+- That the free plan serves `/v2/eod` with `date_from` (history depth).
+- That a GeckoTerminal daily candle's timestamp is the start of its UTC day.
+- The `/pools` and `/ohlcv/day` response shapes with the pro key (`data[].attributes.address`,
+  `reserve_in_usd`, `data.attributes.ohlcv_list` newest first).
 
 ## 7. Environment Variables
 

@@ -12,6 +12,8 @@ export interface TokenReadings {
   priceUsd(mint: string): number | null;
   reserveUsd(mint: string): number | null;
   safety(mint: string): TokenSafetyReport | null;
+  /** Daily premium history (spec §8.6); without it buy commands carry no confidence. */
+  premiumHistoryPct?(mint: string): readonly number[] | null;
 }
 
 /** A watchlist asset as one Command Feed snapshot. */
@@ -33,6 +35,9 @@ export function toAssetSnapshot(
       priceUsd: readings.priceUsd(token.mint),
       reserveUsd: readings.reserveUsd(token.mint),
       safety: readings.safety(token.mint),
+      ...(readings.premiumHistoryPct && {
+        premiumHistoryPct: readings.premiumHistoryPct(token.mint),
+      }),
     })),
   };
 }

@@ -8,6 +8,8 @@ import {
   SUGGESTED_BUY_USD,
   TAKE_PROFIT_PCT,
 } from './constants.js';
+import { discountConfidence } from './confidence.js';
+import { estimateBuyImpactPct, maxSizeForImpactUsd } from './sizing.js';
 import {
   blockedAlertTitle,
   buyBelowReferenceTitle,
@@ -194,9 +196,22 @@ export function buildCommand(p: {
       premiumPct: premium,
       reserveUsd: token.reserveUsd,
       session,
+      ...(type === 'buy_below_reference' && buySignals(token, premium)),
     },
     severity: SEVERITY[type],
     updatedAt: p.updatedAt,
+  };
+}
+
+/** Sizing and confidence of a buy command (spec §8.6). */
+function buySignals(
+  token: TokenSnapshot,
+  premium: number | null,
+): Pick<Command['metrics'], 'maxSizeUsd' | 'impactAt20Pct' | 'confidence'> {
+  return {
+    maxSizeUsd: maxSizeForImpactUsd(token.reserveUsd),
+    impactAt20Pct: estimateBuyImpactPct(Number(SUGGESTED_BUY_USD), token.reserveUsd),
+    confidence: discountConfidence(premium, token.premiumHistoryPct),
   };
 }
 

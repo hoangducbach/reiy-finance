@@ -38,6 +38,14 @@ interface Command {
     premiumPct: number | null;
     reserveUsd: number | null;
     session: string;
+    maxSizeUsd?: number | null;
+    impactAt20Pct?: number | null;
+    confidence?: {
+      level: string;
+      sigma: number;
+      percentile: number;
+      sessions: number;
+    } | null;
   };
   assetImage: string | null;
   token: { mint: string; symbol: string; issuerId: string | null };
@@ -185,6 +193,35 @@ describe('GET /api/stream/commands', () => {
       },
     });
     expect(buy?.metrics.session).not.toBe('REGULAR');
+  });
+
+  it('gives the buy command a suggested size and a confidence from the daily history', async () => {
+    if (await marketOpen()) return; // No buy command during the regular session.
+    const { snapshot } = await readSnapshot('/api/stream/commands');
+    expect(snapshot.attribution).toBe(ATTRIBUTION);
+    const buy = snapshot.commands.find((command) => command.id === BUY_ID);
+    // $5M reserve: 0.005 × 2.5M / 0.995 = 12,562.8… → $12,000; $20 → 20 / 2,500,020.
+    expect(buy?.metrics.maxSizeUsd).toBe(12_000);
+    expect(buy?.metrics.impactAt20Pct).toBeCloseTo((20 / 2_500_020) * 100, 9);
+    // The mock history sits ±0.2% around the $600 close, so a 1% discount is rare.
+    expect(buy?.metrics.confidence).toMatchObject({ level: 'rare', percentile: 100 });
+    expect(buy?.metrics.confidence?.sessions).toBeGreaterThanOrEqual(10);
+    expect(buy?.metrics.confidence?.sigma).toBeGreaterThan(2);
+    // Gaps and alerts carry no buy signals.
+    const alert = snapshot.commands.find((command) => command.id === SAFETY_ID);
+    expect(alert?.metrics).not.toHaveProperty('maxSizeUsd');
+    expect(alert?.metrics).not.toHaveProperty('confidence');
+  });
+
+  it('reads the NYSE history in one batched Marketstack request at most', async () => {
+    const since = await mock.mark();
+    await readSnapshot('/api/stream/commands');
+    const historyCalls = (await mock.requests({ since, upstream: 'marketstack' })).filter(
+      (call) => call.path === '/eod',
+    );
+    // Cached until the next end-of-day bar: a warm server sends none.
+    expect(historyCalls.length).toBeLessThanOrEqual(1);
+    for (const call of historyCalls) expect(String(call.query.symbols).split(',')).toContain('SPY');
   });
 
   it('gives a wallet its own feed and reads its holdings with networks=solana', async () => {

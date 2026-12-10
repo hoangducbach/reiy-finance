@@ -24,4 +24,19 @@ export const TAKE_PROFIT_PCT = 5;
  */
 export const MULTIPLIER_TRANSITION_WINDOW_SEC = 15 * 60;
 
+/** Liquidity-aware sizing (spec §8.6): the suggested maximum buy keeps impact at most this. */
+export const MAX_IMPACT_PCT = 0.5;
+
+/** Signal confidence (spec §8.6): fewer aligned daily sessions than this give no confidence. */
+export const MIN_CONFIDENCE_SESSIONS = 10;
+/** A discount this many standard deviations deeper than usual is `rare`. */
+export const CONFIDENCE_RARE_SIGMA = 2;
+/** A discount this many standard deviations deeper than usual is `uncommon`. */
+export const CONFIDENCE_UNCOMMON_SIGMA = 1;
+/**
+ * Daily premiums larger than this (either way) are dropped from the history: a split or a
+ * multiplier change moves one side for a day, which is not a market discount.
+ */
+export const MAX_HISTORY_PREMIUM_ABS_PCT = 20;
+
 export const EMPTY_COMMAND_FEED_STATE: CommandFeedState = { entries: [] };
