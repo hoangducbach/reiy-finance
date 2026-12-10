@@ -15,15 +15,21 @@ README), Solana integration, design and a clear 3-minute demo.
 
 ## Demo script (3 minutes)
 
-1. 0:00 Problem: "NVIDIA has four tokens on Solana. Which one do you buy, and what can the issuer
-   do to your wallet?"
-2. 0:25 The Command Feed: live, plain-language commands; one says NVIDIA is below the NYSE close.
-3. 1:00 Pick it: Reiy quotes the tokens, picks the best one and explains why; email login, buy $20,
-   0 SOL, real mainnet transaction.
+1. 0:00 Problem: "NVIDIA has several tokens on Solana. Which one do you buy, and what can the
+   issuer do to your wallet?"
+2. 0:25 The landing (`/`): chrome hero, then the live Command Feed; one command says a stock is
+   below the NYSE close. "Open the deck" goes to the Command Deck (`/app`): the command on stage
+   with its chart, price, gap vs close, liquidity and safety.
+3. 1:00 Pick it: Reiy quotes the tokens, picks the one with the most shares after fees and
+   explains why; email login, buy $20, 0 SOL, real mainnet transaction.
 4. 1:40 Live moment: a teammate pauses the devnet demo mint; the matching command turns into
-   "paused by its issuer — trading is blocked" in about a second; unpause restores it.
-5. 2:20 Share a command as a Blink and open it on dial.to.
-6. 2:45 CoinGecko data used: RWA, onchain prices and pools, tickers depth, wallet, WebSocket.
+   "paused by its issuer — trading is blocked" in about a second; resume restores it.
+5. 2:10 Markets and Globe modes: every watched stock with its gap vs close and safety, then the
+   stocks pinned at their headquarters.
+6. 2:25 Blink: open `/api/actions/rwa/{assetId}?mint={MINT}` in dial.to (there is no share
+   button in the UI yet).
+7. 2:45 CoinGecko data used: RWA markets, assets and charts, onchain token prices and DEX
+   reserves, the WebSocket price stream, wallet balances and PnL.
 
 ## Plan by day
 
