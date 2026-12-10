@@ -22,21 +22,21 @@ asset sheet) are in place. What is done:
 
 ## 2. Stack
 
-| Concern             | Library                                                                           | Where it is used                              |
-| ------------------- | --------------------------------------------------------------------------------- | --------------------------------------------- |
-| Framework           | Next.js 15.5 (App Router), React 19.1                                             | Everything                                    |
-| Styling             | Tailwind CSS 4, tokens in `globals.css`, `cn()` from `@/lib/utils`                | Everything                                    |
-| Components          | shadcn/ui (Radix), `lucide-react` icons, `sonner` toasts                          | `src/components/ui`                           |
-| Motion              | `motion` (`motion/react`)                                                         | Transitions, price tick flashes               |
-| 3D                  | `three`, `@react-three/fiber`, `@react-three/drei`, `@react-three/postprocessing` | Landing hero only                             |
-| Server state        | `@tanstack/react-query` (+ `@tanstack/react-query-devtools`)                      | All BFF REST calls                            |
-| Tables / long lists | `@tanstack/react-table`, `@tanstack/react-virtual`                                | Screener, holders, balances                   |
-| Forms               | `react-hook-form`, `@hookform/resolvers`, shadcn `Field`                          | Trade panel, Blink amount, settings           |
-| Validation          | `zod` 4                                                                           | Form schemas, parsing BFF responses           |
-| Wallets             | `@privy-io/react-auth` 3 (embedded + Phantom/Solflare/Backpack)                   | Login, wallet, signing                        |
-| Solana              | `@solana/kit` 8 (+ `@solana-program/*`)                                           | Addresses, base64/bytes codecs in the browser |
-| Charts              | `lightweight-charts` 5                                                            | Token chart, sparklines                       |
-| Tests               | Vitest (root config), Testing Library, `jsdom`                                    | Component and hook tests                      |
+| Concern             | Library                                                                           | Where it is used                               |
+| ------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Framework           | Next.js 15.5 (App Router), React 19.1                                             | Everything                                     |
+| Styling             | Tailwind CSS 4, tokens in `globals.css`, `cn()` from `@/lib/utils`                | Everything                                     |
+| Components          | shadcn/ui (Radix), `lucide-react` icons, `sonner` toasts                          | `src/components/ui`                            |
+| Motion              | `motion` (`motion/react`)                                                         | Transitions, price tick flashes                |
+| 3D                  | `three`, `@react-three/fiber`, `@react-three/drei`, `@react-three/postprocessing` | Landing hero, `TokenCoin` (`components/three`) |
+| Server state        | `@tanstack/react-query` (+ `@tanstack/react-query-devtools`)                      | All BFF REST calls                             |
+| Tables / long lists | `@tanstack/react-table`, `@tanstack/react-virtual`                                | Screener, holders, balances                    |
+| Forms               | `react-hook-form`, `@hookform/resolvers`, shadcn `Field`                          | Trade panel, Blink amount, settings            |
+| Validation          | `zod` 4                                                                           | Form schemas, parsing BFF responses            |
+| Wallets             | `@privy-io/react-auth` 3 (embedded + Phantom/Solflare/Backpack)                   | Login, wallet, signing                         |
+| Solana              | `@solana/kit` 8 (+ `@solana-program/*`)                                           | Addresses, base64/bytes codecs in the browser  |
+| Charts              | `lightweight-charts` 5                                                            | Token chart, sparklines                        |
+| Tests               | Vitest (root config), Testing Library, `jsdom`                                    | Component and hook tests                       |
 
 `@solana/web3.js` and `@solana/actions` are installed for the BFF. Do not import them in client
 components: they are large, and the browser only needs `@solana/kit`.
@@ -48,12 +48,13 @@ Create folders as features need them; keep this shape.
 ```
 apps/web/src/
 ├── app/                      # Routes only: layouts, pages, route handlers
-│   ├── (marketing)/          # Landing (3D hero lives here)
+│   ├── (marketing)/          # Landing
 │   ├── (app)/                # Terminal: screener, token detail, portfolio
 │   ├── api/                  # BFF route handlers (see API.md) — server only
 │   └── globals.css           # Design tokens (shadcn token names)
 ├── components/
 │   ├── ui/                   # shadcn CLI output. Add or update only with the CLI
+│   ├── three/                # R3F scenes, their lazy boundary and 2D fallbacks (section 11)
 │   └── <shared>/             # App-wide composites: price-card, signal-badge, attribution
 ├── features/<domain>/        # screener, token, trade, wallet, portfolio, blinks
 │   ├── api.ts                # Query keys + query/mutation functions for the BFF
@@ -231,15 +232,37 @@ Rules:
 
 - Motion: `import { motion, useReducedMotion } from 'motion/react'`. Animate `transform` and
   `opacity` only; 150–300ms; at most two animated elements per view.
-- 3D hero (landing only), as specified in `design-system.md` §6:
-  - Load the canvas with `next/dynamic(() => import(...), { ssr: false })`.
-  - `<Canvas dpr={[1, 2]} frameloop="demand">`, drei `Text3D` inside `Center`, a metallic
-    `meshStandardMaterial` (`metalness={1}` `roughness={0.2}`) and an `Environment` preset for
-    studio reflections.
-  - `Text3D` needs a typeface JSON in `public/fonts/` (convert Geist; see the open decision in
-    `packages/docs/frontend-setup-plan.md`).
-  - Keep the real `<h1>` in the DOM; render the CSS chrome text first and swap to 3D when WebGL
-    is ready. Skip 3D with reduced motion or no WebGL.
+
+### 3D components
+
+`src/components/three` holds every 3D scene (rules and look in `design-system.md` §6). Use the
+exported components; do not create other canvases.
+
+| Export                                                                                | Use                                                                                                                                            |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HeroWordmark({ className })`                                                         | Landing chrome "REIY". Give it a fixed height (`h-36 sm:h-48 md:h-64`).                                                                        |
+| `TokenCoin({ symbol, size?, spinOnMount?, interactive?, className?, 'aria-label'? })` | Chrome coin with the ticker. `size`: `sm` 56px, `md` 96px, `lg` 160px. `spinOnMount` for the success state; `interactive={false}` to decorate. |
+| `HeroAtmosphere()`                                                                    | The hero's light: spotlight glow, monochrome Aceternity `Spotlight`, Magic UI `Particles` (off under reduced motion).                          |
+| `ChromeText`, `CHROME_TEXT_CLASS`                                                     | 2D chrome text from tokens; decorative or display sizes only (its dark band is under 4.5:1).                                                   |
+
+How they load:
+
+- `hero-wordmark.tsx` and `token-coin.tsx` are light client components. They render the 2D
+  fallback and reach the scene only through `lazy(() => import('./…-scene'))` inside `ThreeStage`.
+  Never import `*-scene.tsx`, `chrome-canvas.tsx` or `fitted-text.tsx` (the files that import
+  three) from anywhere else: one static import puts three in the first load.
+- `ThreeStage` (`useThreeGate`) opens after hydration when the box nears the viewport, the page
+  is idle and `detectWebGL()` is true. It passes `{ animate, active, smallScreen, onReady }` to the
+  scene, fades the fallback after the first frame and keeps the fallback for good if the scene
+  throws (lost context, missing font).
+- `spin.ts` is the pure rotation model (drag, inertia, settle, arrow keys); test motion there.
+- Tests mock the scene module and `./webgl` (jsdom has no WebGL); see `hero-wordmark.test.tsx`.
+
+The typeface JSON was converted from `geist` 1.9.2 (`dist/fonts/geist-sans/Geist-SemiBold.ttf`)
+with opentype.js 1.3.4 and the algorithm of three's `TTFLoader`, keeping code points 0x20–0x7E
+and dropping the name table except copyright, version and license. To add glyphs, rerun that
+conversion and keep `OFL.txt` next to the file. Do not use `TTFLoader` at runtime: in three 0.187
+it imports opentype.js from a CDN.
 
 ## 12. Accessibility and UX
 
@@ -374,7 +397,9 @@ signing → executing → done`, with `expired` (new quote), `stale` (`COMMAND_S
        alternatives with skip reasons, `0 SOL Gasless`, fee, route, countdown, safety lines),
        `AmountForm`, `SheetTradePanel` (read-only preview with "Wallet not configured" when
        Privy is not set up; "Trading blocked" while the guard blocks the token).
-8. Landing with the 3D chrome hero.
+8. Landing with the 3D chrome hero. Partly done: the hero on `/` (chrome wordmark, atmosphere)
+   and `TokenCoin` for the trade confirmation and success states (to be wired in
+   `features/trade`).
 9. Blink share link for a token (`/api/actions/rwa/{assetId}?mint=`).
 
 Open decisions that affect these tasks are listed in

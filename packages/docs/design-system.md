@@ -25,7 +25,8 @@ Inputs:
 3. **Mystery through light, not decoration.** Depth comes from light: a spotlight, a soft radial
    glow, a metallic reflection. No drop-shadow stacks, no borders on everything, no illustrations.
 4. **Data is the hero in the app.** Outside the landing hero, numbers and charts carry the screen.
-   Typography and alignment do the work; chrome effects stay on the landing.
+   Typography and alignment do the work; chrome effects stay on the landing hero and on the
+   token coin at the trade moments (section 6).
 5. **Accessible by default.** Contrast, focus, motion and touch rules below are requirements, not
    polish.
 
@@ -77,13 +78,13 @@ Rules:
 
 ### 2.3 Light effects
 
-| Effect           | Recipe                                                                                                                                                      |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Spotlight        | `radial-gradient(60% 40% at 50% 0%, rgb(255 255 255 / 0.16), transparent 70%)` on the hero                                                                  |
-| Card glow        | `radial-gradient(40% 60% at 0% 30%, color-mix(in oklab, var(--signal) 14%, transparent), transparent)` behind a price card, tinted by its direction         |
-| Chrome text (2D) | `background: linear-gradient(180deg, #FFFFFF 0%, #9A9A9A 45%, #2A2A2A 55%, #D9D9D9 100%); background-clip: text; color: transparent`                        |
-| Chrome text (3D) | React Three Fiber `Text3D` with a metallic `MeshStandardMaterial` (`metalness: 1`, `roughness: 0.15–0.3`) lit by an HDR studio `Environment`; see section 6 |
-| Grain            | Optional 2–4% opacity noise overlay on hero backgrounds only                                                                                                |
+| Effect           | Recipe                                                                                                                                                             |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Spotlight        | `radial-gradient(60% 40% at 50% 0%, rgb(255 255 255 / 0.16), transparent 70%)` on the hero                                                                         |
+| Card glow        | `radial-gradient(40% 60% at 0% 30%, color-mix(in oklab, var(--signal) 14%, transparent), transparent)` behind a price card, tinted by its direction                |
+| Chrome text (2D) | `background: linear-gradient(180deg, #FFFFFF 0%, #9A9A9A 45%, #2A2A2A 55%, #D9D9D9 100%); background-clip: text; color: transparent`                               |
+| Chrome text (3D) | React Three Fiber `Text3D` with a metallic `MeshStandardMaterial` (`metalness: 1`, `roughness: 0.15–0.3`) lit by a Lightformer studio `Environment`; see section 6 |
+| Grain            | Optional 2–4% opacity noise overlay on hero backgrounds only                                                                                                       |
 
 ## 3. Typography
 
@@ -127,26 +128,50 @@ with the decimal part in `--muted-foreground` (see the price-card reference).
   tick flash of ≤ 400ms) and loading states.
 - Price ticks: flash the changed digits with the signal color, then fade back to
   `--foreground`. Never blink the whole card.
-- Respect `prefers-reduced-motion`: disable the spotlight drift, 3D auto-rotation, parallax and
-  tick flashes; keep instant state changes.
+- Respect `prefers-reduced-motion`: disable the spotlight drift, hero particles, 3D float, idle
+  turn, inertia and pointer tilt, parallax and tick flashes; keep instant state changes. A 3D
+  object still turns when the user drags it or presses an arrow key, without easing.
 
-## 6. 3D: interactive chrome type
+## 6. 3D: interactive chrome
 
-The landing hero uses React Three Fiber so the metallic headline reacts to the pointer.
+3D is used in two places: the landing hero (a chrome "REIY" wordmark) and the in-app token coin
+(`TokenCoin`, a chrome coin with the ticker) for the trade confirmation and the "your shares
+landed" success state. Both are React Three Fiber; code in `apps/web/src/components/three`.
 
-- Stack: `three`, `@react-three/fiber`, `@react-three/drei` (`Text3D`, `Center`,
-  `Environment`, `Float`), optional `@react-three/postprocessing` (subtle bloom only).
-- Look: polished chrome (`metalness: 1`, `roughness: 0.2`), black background, a studio HDR so the
-  reflections read as white/grey bands like the Colossus reference.
-- Interaction: tilt toward the pointer by at most ±8°, eased; no spinning. Idle "breathing" light
-  is optional and disabled with reduced motion.
-- Performance budget: load the canvas with `next/dynamic` (`ssr: false`) only on the landing,
-  cap DPR at 2, use `frameloop="demand"` when idle, keep the hero under 300 KB of JS on top of the
-  page and the font JSON under 150 KB.
-- Fallback: the 2D CSS chrome text (section 2.3) renders first and stays when WebGL is
-  unavailable, on low-power devices, or with reduced motion. The 3D canvas is decoration; the
-  real `<h1>` stays in the DOM for SEO and screen readers.
-- Use 3D only in the landing hero. App screens stay 2D.
+- Stack: `three`, `@react-three/fiber`, `@react-three/drei` (`Text3D`, `Center`, `Environment`,
+  `Lightformer`, `Float`). No postprocessing: Bloom cost a chunk and a pass for little gain.
+- Look: polished chrome (`metalness: 1`, `roughness: 0.15–0.3`) on a transparent canvas over the
+  black page. The studio light is an `Environment` built from `Lightformer` strips (long horizontal
+  bands, two side bars), rendered once into a cube map, so the reflections read as white and grey
+  bands like the Colossus reference. No HDR or preset file is fetched. The coin pairs a dark mirror
+  face with satin letters (`roughness: 0.5`) so the ticker reads at every angle.
+- Type: Geist SemiBold as a three.js typeface JSON (`apps/web/public/fonts`, printable ASCII,
+  about 35 KB, SIL OFL 1.1 with `OFL.txt` next to it). One URL for every `Text3D`, so a page loads
+  it once however many canvases it shows.
+- Interaction: the hero tilts towards the pointer by at most ±8° and floats gently. Both objects
+  turn when dragged, coast with inertia and settle on a readable face (the hero's front; either
+  coin face). The coin sways slowly when idle and can spin once on mount (success state).
+- Keyboard and screen readers: an interactive canvas sits in a focusable wrapper with
+  `role="group"`, `aria-roledescription="3D model"`, an `aria-label` and a hidden hint. Arrow keys
+  turn it (15° and 10° steps), Home resets it, and the focus ring is the standard 2px
+  `--foreground` outline. The `<canvas>` itself is `aria-hidden`. A coin that only repeats nearby
+  text can be `interactive={false}`: hidden from assistive tech, no tab stop.
+- Performance: three and R3F never enter a page's first-load JS. A light client boundary loads the
+  scene chunk with `React.lazy` only after hydration, when the box is within 200px of the viewport
+  (IntersectionObserver), the main thread is idle and WebGL works. DPR is `[1, 2]` (`[1, 1.5]`
+  under 640px). The frameloop runs only while the object is on screen, the tab is visible and
+  motion is allowed; otherwise it is `demand` and renders only on drag or key input. Budget: the
+  lazy 3D chunks stay under 300 KB gzipped (about 270 KB now, shared by the hero and every coin)
+  and the font JSON under 150 KB.
+- Fallback: the 2D chrome text (section 2.3) for the hero and a flat token-styled coin for
+  `TokenCoin` render on the server and stay when WebGL is missing or the scene fails. The box is
+  reserved by its size classes, and the fallback fades out only after the first 3D frame, so the
+  swap shifts nothing. The real `<h1>` stays in the DOM.
+- Reduced motion: no float, idle turn, inertia, spin on mount or pointer tilt; the scene renders a
+  static frame and still turns on drag and keys.
+- Limits: every canvas is its own WebGL context, and browsers keep about 16. Show a few coins at a
+  time (one per dialog or success state), never one per list row. Keep everything else in the app
+  2D.
 
 ## 7. Components
 
@@ -196,7 +221,7 @@ Icons: Lucide only (installed by shadcn). No emoji as icons.
 - Hiding security information: always show safety status, permanent delegate, issuer and
   "not available to US persons" where relevant (from the skill: "no security indicators" is an
   anti-pattern for fintech).
-- 3D or heavy animation inside the trading app.
+- 3D outside the hero and the token coin, or 3D in lists, tables and charts.
 - Client polling for live data: use the SSE streams.
 - Emoji icons, inconsistent radii, more than two font families.
 

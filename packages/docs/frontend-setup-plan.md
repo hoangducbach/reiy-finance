@@ -69,5 +69,5 @@ routes. No client polling and no extra realtime library.
 
 - **Swap issuer field:** resolved. The quote API accepts any CoinGecko issuer id (pass
   `solanaTokens[].issuer_details.id`); the USDC rule for Ondo still applies.
-- **Typeface for 3D text:** `Text3D` needs a typeface JSON. Converting Geist (OFL licensed) with
-  facetype.js is the plan; confirm before the hero is built.
+- **Typeface for 3D text:** resolved. Geist SemiBold (OFL 1.1) converted to typeface JSON lives in
+  `apps/web/public/fonts/` with its license; FRONTEND.md "3D components" has the conversion steps.
