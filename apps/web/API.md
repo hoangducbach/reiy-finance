@@ -39,6 +39,7 @@ frontend.
 | --------------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------- |
 | `GET /api/rwa/screener?asset_type&issuer&order&page&per_page`         | `/rwas/markets`                       | `per_page` default 250, max 250                 |
 | `GET /api/rwa/issuers`                                                | `/rwas/issuers/list`                  |                                                 |
+| `GET /api/rwa/issuers/{id}`                                           | `/rwas/issuers/{id}`                  | trimmed to `{ id, name, image }`, see below     |
 | `GET /api/rwa/assets/{id}`                                            | `/rwas/{id}`                          | adds `solanaTokens` (tokens with a Solana mint) |
 | `GET /api/rwa/assets/{id}/tickers?order&issuer_ids&exchange_ids&page` | `/rwas/{id}/tickers`                  | `depth=true` always                             |
 | `GET /api/rwa/assets/{id}/chart?days&interval`                        | `/rwas/{id}/market_chart`             | `days` 1..365 or `max`, default 1               |
@@ -48,6 +49,17 @@ frontend.
 | `GET /api/rwa/tokens/prices?mints=a,b,c`                              | `/onchain/simple/.../token_price`     | up to 100 mints, attribution                    |
 | `GET /api/rwa/wallets/{address}/balances`                             | `/onchain/wallets/{address}/balances` | `networks=solana` only, attribution             |
 | `GET /api/rwa/wallets/{address}/pnl`                                  | `/onchain/wallets/{address}/pnl`      | `networks=solana` only, attribution             |
+
+`GET /api/rwa/issuers/{id}` returns only what an issuer badge needs, not the upstream token list
+(hundreds of tokens for xStocks): `{ data: { id: string, name: string, image: string | null } }`.
+`image` is the issuer logo (`image.small`, then `thumb`, then `large`) when it is an absolute
+`https:` URL, else `null`. `id` must be a slug (`400 BAD_REQUEST` otherwise); an unknown issuer is
+`404 NOT_FOUND`. Cached like `/rwas/issuers/{id}` (300 s).
+
+Images: every logo the BFF puts in its own fields (`image` above, `Command.assetImage`) is an
+absolute `https:` URL or `null`; anything else from upstream is dropped. `GET /api/rwa/assets/{id}`
+passes CoinGecko's `image` set (`thumb`, `small`, `large`) through unchanged, so clients validate
+those URLs themselves.
 
 ## Reference price
 
@@ -262,6 +274,7 @@ interface Command {
   type: 'buy_below_reference' | 'off_hours_gap' | 'safety_alert' | 'take_profit';
   assetId: string; // CoinGecko RWA id, e.g. "nvidia"
   assetName: string;
+  assetImage: string | null; // https logo of the asset (CoinGecko RWA image), null when unknown
   token: { mint: string; symbol: string; issuerId: string | null };
   title: string; // plain-language sentence built from a template
   action: { kind: 'buy' | 'sell' | 'view'; suggestedAmountUsd?: string };
@@ -283,6 +296,8 @@ and stopped when the last one leaves):
 
 - Watchlist: the top 20 stocks and ETFs by tokenized market cap (`/rwas/markets`,
   `market_cap_desc`) with at least one Solana token (`/rwas/{id}`), at most 60 assets scanned.
+  The asset logo (`assetImage`) is the `/rwas/{id}` image (`small`, then `thumb`, then `large`),
+  else the `/rwas/markets` row's `image`, https only; a change of logo is an `upsert`.
   Refreshed every 60 s together with the token prices and DEX reserves
   (`/onchain/simple/.../token_price`, `include_total_reserve_in_usd`) and the reference closes.
 - Prices: live from the shared price hub (CoinGecko WebSocket or its REST fallback).

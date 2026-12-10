@@ -24,6 +24,7 @@ export function toAssetSnapshot(
     assetId: asset.assetId,
     assetName: asset.assetName,
     ticker: asset.ticker,
+    assetImage: asset.assetImage,
     reference,
     tokens: asset.tokens.map((token) => ({
       mint: token.mint,

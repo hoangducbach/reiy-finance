@@ -227,6 +227,7 @@ Endpoint shapes below follow CoinGecko's official API reference (checked through
 
 - Purpose: Issuer-level market cap, 24h volume and token list.
 - Response: `{ id, name, market_cap, market_cap_change_24h, volume_24h, updated_at, image?, tokens?: { id, name, symbol, platforms }[] }`.
+- The BFF uses it for issuer logos only: `/api/rwa/issuers/{id}` returns `{ id, name, image }` (the `small` logo), because the token list is large (907 tokens for `xstocks-ecosystem` on 2026-12-10) and the UI only needs the badge.
 
 **`GET /api/v3/rwas/markets`** (Redis TTL: 60s)
 
@@ -239,6 +240,7 @@ Endpoint shapes below follow CoinGecko's official API reference (checked through
 **`GET /api/v3/rwas/{id}`** (Redis TTL: 60s)
 
 - Purpose: Retrieve detailed data for one asset, including all issued multi-chain tokens.
+- `image` (`thumb`, `small`, `large`) is the logo of one of the asset's tokens, not necessarily of the underlying company: on 2026-12-10 NVIDIA's was the bStocks NVDAb logo. `/rwas/markets` returns one `image` string (the `large` logo of the token with the largest market cap). The Command Feed and the UI show it as the asset logo.
 - Parameters sent by the BFF: `tokens=true`, `tokenized_market_data=true`, `perps_market_data=true` (`sparkline` is also available).
 - Each entry of `tokens[]` has `id`, `name`, `symbol`, `issuer_details { id, name }`, `perps_market_data` and a `platforms` object keyed by platform id.
 - BFF filtering logic: keep tokens whose `platforms` object has a `solana` entry; that entry holds the Solana mint. There is no `network` field on tokens.
@@ -282,6 +284,15 @@ Checked against the live API with the team's pro key:
 | WebSocket `OnchainSimpleTokenPrice`                | Works on our plan. See §1 of the stream module (`packages/coingecko/src/stream-protocol.ts`): banner `code 3000`, `welcome`, `confirm_subscription`, per-token `code 2000` acks, bare updates with `t` in seconds and `v` as 24h volume, JSON pings every 10 s. |
 
 Still open: the minimum plan for each endpoint, and the exact WebSocket auth/plan error shape.
+
+Images (checked 2026-12-10 against docs.coingecko.com and the keyless public API, not the pro
+key): RWA and issuer logos are on `coin-images.coingecko.com` (for example
+`categories/images/20712/small/xstock_400x400.jpg` for xStocks), which answers a request that has an
+`Origin` header with `access-control-allow-origin: *`, so the UI can load them as WebGL textures.
+`assets.coingecko.com` sends no CORS headers, so the 3D coin only textures logos from
+`coin-images.coingecko.com` and shows the ticker otherwise. Needs live confirmation with the pro
+key: that `/rwas/{id}` and `/rwas/issuers/{id}` return the same image hosts as the keyless API, and
+that `coin-images.coingecko.com` keeps sending the CORS header.
 
 Token-2022 facts from mainnet mints:
 
@@ -471,7 +482,7 @@ CoinGecko Long Tail Consumer Apps brief: a clear answer without jargon or ten-ta
 
 - The watchlist is the top 20 stocks/ETFs by tokenized market cap from `/rwas/markets` that have at
   least one Solana token (`platforms.solana`), refreshed with the screener cache (60 s).
-- For each asset: every Solana token (`/rwas/{id}`), its onchain price and DEX reserve
+- For each asset: its logo (the `/rwas/{id}` image, https only), every Solana token (`/rwas/{id}`), its onchain price and DEX reserve
   (`/onchain/simple/.../token_price` with `include_total_reserve_in_usd`, live updates from the
   CoinGecko WebSocket), its safety report, and the asset's NYSE previous close (Marketstack, one
   batched request for the watchlist).

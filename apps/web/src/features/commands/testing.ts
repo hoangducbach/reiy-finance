@@ -14,6 +14,7 @@ export function makeCommand(overrides: Partial<Command> = {}): Command {
     type,
     assetId,
     assetName: 'S&P 500 ETF',
+    assetImage: 'https://coin-images.coingecko.com/coins/images/66695/small/spy.png',
     token,
     title: 'Buy S&P 500 ETF 1.0% below the NYSE close of Dec 8, through SPYX',
     action: { kind: 'buy', suggestedAmountUsd: '20' },

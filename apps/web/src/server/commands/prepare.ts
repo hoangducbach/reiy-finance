@@ -144,6 +144,7 @@ async function loadAssetView(deps: CommandPrepareDeps, assetId: string): Promise
         assetId,
         assetName: detail.name,
         ticker: detail.symbol.toUpperCase(),
+        assetImage: null,
         reference: null,
         tokens: [],
       },

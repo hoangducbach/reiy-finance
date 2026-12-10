@@ -34,6 +34,7 @@ interface Command {
     reserveUsd: number | null;
     session: string;
   };
+  assetImage: string | null;
   token: { mint: string; symbol: string; issuerId: string | null };
 }
 
@@ -138,6 +139,8 @@ describe('GET /api/stream/commands', () => {
     expect(buy).toMatchObject({
       type: 'buy_below_reference',
       assetId: COMMAND_FEED.rwa,
+      // The /rwas/{id} `small` logo of the mock (an https URL, so it passes the BFF check).
+      assetImage: `https://mock-upstream.invalid/images/${COMMAND_FEED.rwa}-small.png`,
       title: BUY_TITLE,
       action: { kind: 'buy', suggestedAmountUsd: '20' },
       token: { mint: FEED_XSTOCK.mint, symbol: FEED_XSTOCK.symbol, issuerId: 'xstocks' },

@@ -156,6 +156,29 @@ function detail(asset) {
   };
 }
 
+/** `/rwas/issuers/{id}`: the BFF keeps only id, name and the `small` logo. */
+function issuerDetail(issuer) {
+  const tokens = rwaAssets.flatMap((asset) =>
+    asset.tokens
+      .filter((token) => token.issuer_details?.id === issuer.id)
+      .map(({ id, name, symbol, platforms }) => ({ id, name, symbol, platforms })),
+  );
+  return {
+    id: issuer.id,
+    name: issuer.name,
+    market_cap: 1_000_000 * (tokens.length + 1),
+    market_cap_change_24h: 1234.5,
+    volume_24h: 98_765,
+    updated_at: FIXED_NOW_ISO,
+    image: {
+      thumb: `${IMAGE_BASE}/issuers/${issuer.id}-thumb.png`,
+      small: `${IMAGE_BASE}/issuers/${issuer.id}-small.png`,
+      large: `${IMAGE_BASE}/issuers/${issuer.id}-large.png`,
+    },
+    tokens,
+  };
+}
+
 function ticker(asset, index, depth) {
   const base = {
     base: asset.symbol,
@@ -470,6 +493,11 @@ export function handleCoinGecko({ method, path, searchParams, headers }) {
     }
     if (segments.length === 3 && segments[1] === 'issuers' && segments[2] === 'list') {
       return { status: 200, body: catalog.issuers };
+    }
+    if (segments.length === 3 && segments[1] === 'issuers') {
+      const issuer = catalog.issuers.find((item) => item.id === segments[2]);
+      if (!issuer) throw notFound(`issuer ${segments[2]}`);
+      return { status: 200, body: issuerDetail(issuer) };
     }
     const id = segments[1];
     failForSpecialId(id, apiKey);

@@ -206,6 +206,7 @@ function sameContent(a: Command, b: Command): boolean {
     a.type === b.type &&
     a.assetId === b.assetId &&
     a.assetName === b.assetName &&
+    a.assetImage === b.assetImage &&
     a.token.mint === b.token.mint &&
     a.token.symbol === b.token.symbol &&
     a.token.issuerId === b.token.issuerId &&

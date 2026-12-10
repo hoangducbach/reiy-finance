@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MIN_RESERVE_USD } from './constants.js';
-import { asset, NVDAON, NVDAX, pausedReport, token } from './test-support.js';
+import { asset, NVDAON, NVDAX, NVIDIA_IMAGE, pausedReport, token } from './test-support.js';
 import {
   bestDisplayToken,
   buildCommand,
@@ -168,6 +168,7 @@ describe('buildCommand', () => {
       type: 'buy_below_reference',
       assetId: 'nvidia',
       assetName: 'NVIDIA',
+      assetImage: NVIDIA_IMAGE,
       token: { mint: NVDAX, symbol: 'NVDAx', issuerId: 'xstocks-ecosystem' },
       title: 'Buy NVIDIA 0.8% below the NYSE close of Dec 8, through NVDAx',
       action: { kind: 'buy', suggestedAmountUsd: '20' },
@@ -182,6 +183,10 @@ describe('buildCommand', () => {
       severity: 'opportunity',
       updatedAt: UPDATED_AT,
     });
+  });
+
+  it('keeps a missing asset logo as null', () => {
+    expect(commandFor('buy_below_reference', asset({ assetImage: null })).assetImage).toBeNull();
   });
 
   it('names the block reason in safety alerts', () => {

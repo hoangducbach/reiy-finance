@@ -95,6 +95,35 @@ describe('GET /api/rwa/issuers', () => {
   });
 });
 
+/** Image base URL of the CoinGecko mock (e2e/mock-upstream/coingecko.mjs). */
+const MOCK_IMAGES = 'https://mock-upstream.invalid/images';
+
+describe('GET /api/rwa/issuers/{id}', () => {
+  it('returns only id, name and the small logo, never the token list', async () => {
+    const since = await mock.mark();
+    const response = await bff<DataBody<Record<string, unknown>>>('/api/rwa/issuers/xstocks');
+    expect(response.status).toBe(200);
+    expectCacheControl(response.headers);
+    expect(response.body).toEqual({
+      data: { id: 'xstocks', name: 'xStocks', image: `${MOCK_IMAGES}/issuers/xstocks-small.png` },
+    });
+    // At most one upstream call: a repeat within 300 s is served from the BFF cache.
+    const calls = await mock.requests({ since, upstream: 'coingecko' });
+    expect(calls.length).toBeLessThanOrEqual(1);
+    for (const call of calls) expect(call.path).toBe('/rwas/issuers/xstocks');
+  });
+
+  it('maps an unknown issuer to 404 NOT_FOUND', async () => {
+    expectApiError(await bff(`/api/rwa/issuers/e2e-no-such-issuer`), 404, 'NOT_FOUND');
+  });
+
+  it('rejects an invalid id with 400 BAD_REQUEST before calling upstream', async () => {
+    const since = await mock.mark();
+    expectApiError(await bff('/api/rwa/issuers/bad%20id!'), 400, 'BAD_REQUEST');
+    expect(await mock.requests({ since })).toEqual([]);
+  });
+});
+
 describe('GET /api/rwa/assets/{id}', () => {
   it('returns the asset with solanaTokens (only tokens with a Solana mint)', async () => {
     const response = await bff<
@@ -108,6 +137,14 @@ describe('GET /api/rwa/assets/{id}', () => {
     expect(response.status).toBe(200);
     expectCacheControl(response.headers);
     expect(response.body.data.id).toBe(RWA.xstock);
+    // The image set passes through unchanged: the asset sheet shows the `small` logo.
+    expect(response.body.data).toMatchObject({
+      image: {
+        thumb: `${MOCK_IMAGES}/${RWA.xstock}-thumb.png`,
+        small: `${MOCK_IMAGES}/${RWA.xstock}-small.png`,
+        large: `${MOCK_IMAGES}/${RWA.xstock}-large.png`,
+      },
+    });
     expect(response.body.data.tokens).toHaveLength(2);
     expect(response.body.data.solanaTokens).toHaveLength(1);
     expect(response.body.data.solanaTokens[0]).toMatchObject({

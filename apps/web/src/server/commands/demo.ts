@@ -42,6 +42,8 @@ export function demoAssetSnapshot(
     assetId: DEMO_ASSET_ID,
     assetName: DEMO_ASSET_NAME,
     ticker: DEMO_TICKER,
+    // A devnet token has no CoinGecko listing, so no logo: the UI shows the ticker fallback.
+    assetImage: null,
     reference: {
       closeUsd: settings.referenceUsd,
       date: latestPublishedEodDate(new Date(nowMs)),

@@ -13,6 +13,7 @@ const COMMAND: Command = buildCommand({
     assetId: ASSET_ID,
     assetName: 'NVIDIA',
     ticker: 'NVDA',
+    assetImage: null,
     reference: { closeUsd: 100, date: '2026-12-08' },
     tokens: [],
   },

@@ -7,6 +7,7 @@ import * as referencePriceRoute from '@/app/api/reference-price/[symbol]/route';
 import * as assetChartRoute from '@/app/api/rwa/assets/[id]/chart/route';
 import * as assetDetailRoute from '@/app/api/rwa/assets/[id]/route';
 import * as assetTickersRoute from '@/app/api/rwa/assets/[id]/tickers/route';
+import * as issuerRoute from '@/app/api/rwa/issuers/[id]/route';
 import * as issuersRoute from '@/app/api/rwa/issuers/route';
 import * as screenerRoute from '@/app/api/rwa/screener/route';
 import * as tokenHoldersRoute from '@/app/api/rwa/tokens/[mint]/holders/route';
@@ -45,6 +46,7 @@ describe('route modules', () => {
   it.each([
     screenerRoute,
     issuersRoute,
+    issuerRoute,
     assetDetailRoute,
     assetTickersRoute,
     assetChartRoute,
@@ -69,6 +71,17 @@ describe('route modules', () => {
     expect((await screenerRoute.GET(get('/api/rwa/screener?page=2'))).status).toBe(200);
     expect(coingecko.rwaMarkets).toHaveBeenCalledWith({ per_page: 250, page: 2 });
     expect((await issuersRoute.GET(get('/api/rwa/issuers'))).status).toBe(200);
+  });
+
+  it('issuer route passes the awaited id', async () => {
+    const { coingecko } = fakeDeps();
+    coingecko.rwaIssuer.mockResolvedValue({ id: 'xstocks', name: 'xStocks' } as never);
+    const response = await issuerRoute.GET(
+      get('/api/rwa/issuers/xstocks'),
+      params({ id: 'xstocks' }),
+    );
+    expect(response.status).toBe(200);
+    expect(coingecko.rwaIssuer).toHaveBeenCalledWith('xstocks');
   });
 
   it('asset routes pass the awaited id', async () => {

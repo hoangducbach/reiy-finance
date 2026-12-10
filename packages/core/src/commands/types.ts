@@ -36,6 +36,8 @@ export interface Command {
   /** CoinGecko RWA id, e.g. `nvidia`. */
   assetId: string;
   assetName: string;
+  /** Logo of the asset (CoinGecko `/rwas/{id}` image), an https URL; `null` when unknown. */
+  assetImage: string | null;
   token: CommandToken;
   /** Plain-language sentence built from a template. */
   title: string;
@@ -79,6 +81,8 @@ export interface AssetSnapshot {
   assetName: string;
   /** Stock ticker, e.g. `NVDA`. */
   ticker: string;
+  /** Logo of the asset, an https URL (validated by the server); `null` when unknown. */
+  assetImage: string | null;
   reference: ReferenceClose | null;
   tokens: TokenSnapshot[];
 }

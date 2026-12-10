@@ -6,6 +6,7 @@ import {
   asset,
   NVDAON,
   NVDAX,
+  NVIDIA_IMAGE,
   pausedReport,
   pricedAsset,
   token,
@@ -220,6 +221,17 @@ describe('upserts and ids', () => {
       metrics: { priceUsd: 98.99 },
       updatedAt: new Date(T0 + 60_000).toISOString(),
     });
+  });
+
+  it('copies the asset logo onto the command and upserts when it changes', () => {
+    const first = run([nvidiaAt(99)]);
+    expect(first.commands[0]?.assetImage).toBe(NVIDIA_IMAGE);
+    const logo = 'https://coin-images.coingecko.com/coins/images/2/small/nvidia-new.png';
+    const second = run([{ ...nvidiaAt(99), assetImage: logo }], {
+      now: T0 + 60_000,
+      previous: first.state,
+    });
+    expect(second.upserts.map((c) => c.assetImage)).toEqual([logo]);
   });
 
   it('upserts when the session changes', () => {

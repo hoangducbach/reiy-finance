@@ -180,6 +180,7 @@ export function buildCommand(p: {
     type,
     assetId: asset.assetId,
     assetName: asset.assetName,
+    assetImage: asset.assetImage,
     token: { mint: token.mint, symbol: token.symbol, issuerId: token.issuerId },
     title: titleFor(p, premium),
     action: actionFor(type),

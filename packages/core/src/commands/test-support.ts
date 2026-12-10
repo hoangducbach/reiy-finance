@@ -3,6 +3,8 @@ import type { AssetSnapshot, TokenSnapshot } from './types.js';
 
 /** Fixtures for the Command Feed tests. */
 
+export const NVIDIA_IMAGE = 'https://coin-images.coingecko.com/coins/images/1/small/nvidia.png';
+
 export const NVDAX = 'XsNVDAxMint11111111111111111111111111111111';
 export const NVDAON = 'OnNVDAonMint1111111111111111111111111111111';
 
@@ -55,6 +57,7 @@ export function asset(overrides: Partial<AssetSnapshot> = {}): AssetSnapshot {
     assetId: 'nvidia',
     assetName: 'NVIDIA',
     ticker: 'NVDA',
+    assetImage: NVIDIA_IMAGE,
     reference: { closeUsd: 100, date: '2026-12-08' },
     tokens: [token({ mint: NVDAX })],
     ...overrides,

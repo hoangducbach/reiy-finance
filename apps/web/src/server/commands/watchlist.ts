@@ -1,4 +1,5 @@
 import { getSolanaTokens } from '@reiy/coingecko';
+import { pickImageUrl } from '@reiy/core';
 import type { CoinGeckoClient, RwaAssetType, RwaDetail, RwaMarketItem } from '@reiy/coingecko';
 
 /** Assets in the Command Feed universe (spec §8.2). */
@@ -28,14 +29,20 @@ export interface WatchlistAsset {
   assetName: string;
   /** Uppercase CoinGecko symbol, used as the NYSE ticker for the reference close. */
   ticker: string;
+  /** Asset logo, an https URL, or `null`. */
+  assetImage: string | null;
   tokens: WatchlistToken[];
 }
 
 export type WatchlistCoinGecko = Pick<CoinGeckoClient, 'rwaMarkets' | 'rwaDetail'>;
 
-/** The Solana tokens of an RWA as watchlist entries, or `null` when it has none. */
+/**
+ * The Solana tokens of an RWA as watchlist entries, or `null` when it has none. The logo comes
+ * from the detail's image set, else from `fallbackImage` (the `/rwas/markets` row's `image`).
+ */
 export function toWatchlistAsset(
-  detail: Pick<RwaDetail, 'id' | 'name' | 'symbol' | 'tokens'>,
+  detail: Pick<RwaDetail, 'id' | 'name' | 'symbol' | 'tokens'> & { image?: RwaDetail['image'] },
+  fallbackImage?: string | null,
 ): WatchlistAsset | null {
   const seen = new Set<string>();
   const tokens: WatchlistToken[] = [];
@@ -53,6 +60,7 @@ export function toWatchlistAsset(
     assetId: detail.id,
     assetName: detail.name,
     ticker: detail.symbol.trim().toUpperCase(),
+    assetImage: pickImageUrl(detail.image) ?? pickImageUrl(fallbackImage),
     tokens,
   };
 }
@@ -98,8 +106,8 @@ export async function loadWatchlist(
         }),
       ),
     );
-    for (const detail of details) {
-      const asset = detail === null ? null : toWatchlistAsset(detail);
+    for (const [index, detail] of details.entries()) {
+      const asset = detail === null ? null : toWatchlistAsset(detail, batch[index]?.image);
       if (asset !== null && watchlist.length < WATCHLIST_SIZE) watchlist.push(asset);
     }
   }

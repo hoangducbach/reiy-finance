@@ -61,11 +61,23 @@ describe('toWatchlistAsset', () => {
       assetId: 'nvda',
       assetName: 'Name nvda',
       ticker: 'NVDA',
+      assetImage: null,
       tokens: [
         { mint: mint(1), symbol: 'NVDA0', issuerId: 'xstocks-ecosystem' },
         { mint: mint(2), symbol: 'NVDA1', issuerId: 'ondo-tokenized-assets' },
       ],
     });
+  });
+
+  it('takes the logo from the detail image set, else the markets image, https only', () => {
+    const logo = (size: string) => `https://coin-images.coingecko.com/coins/images/1/${size}/a.png`;
+    const withImage = (image: RwaDetail['image']) => ({ ...detail('nvda', [mint(1)]), image });
+    expect(
+      toWatchlistAsset(withImage({ large: logo('large'), small: logo('small') }))?.assetImage,
+    ).toBe(logo('small'));
+    expect(toWatchlistAsset(withImage({}), logo('large'))?.assetImage).toBe(logo('large'));
+    expect(toWatchlistAsset(withImage({ small: 'http://x.test/a.png' }))?.assetImage).toBeNull();
+    expect(toWatchlistAsset(withImage({}), 'missing_large.png')?.assetImage).toBeNull();
   });
 
   it('returns null without a Solana token and drops duplicate mints', () => {
@@ -99,6 +111,15 @@ describe('loadWatchlist', () => {
       order: 'market_cap_desc',
       per_page: 100,
     });
+  });
+
+  it('falls back to the markets row image for each asset', async () => {
+    const image = 'https://coin-images.coingecko.com/coins/images/7/large/big.png';
+    const coingecko = fakeCoinGecko([{ ...market('big', 'stock', 1000), image }], [], {
+      big: detail('big', [mint(2)]),
+    });
+    const [asset] = await loadWatchlist(coingecko);
+    expect(asset?.assetImage).toBe(image);
   });
 
   it(`stops at ${WATCHLIST_SIZE} assets and never scans more than ${WATCHLIST_SCAN_LIMIT}`, async () => {
