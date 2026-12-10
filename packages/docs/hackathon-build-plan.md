@@ -127,3 +127,8 @@ up to 800 s on Pro) and `EventSource` reconnects to a fresh snapshot. The geofen
 Vercel's `x-vercel-ip-country` header. Each instance opens its own upstream WebSockets and keeps
 its own Command Feed state; fine at demo scale. After the hackathon, move the streams to a
 long-running Node service built from `apps/web/Dockerfile` if usage grows.
+
+Vercel project settings: root directory `apps/web`, Node.js 22.x (as in CI and the Docker image).
+`apps/web/vercel.json` makes the install run `npm ci` at the monorepo root: installing inside
+`apps/web` alone skips the root dev dependencies (TypeScript types for `vitest`, ESLint) that
+`next build` needs for its type check.
