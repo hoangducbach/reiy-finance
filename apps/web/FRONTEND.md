@@ -117,6 +117,16 @@ Boundaries:
   the no-CORS copy from its image cache and the texture request would fail. Tests stub image loading with
   `stubImageLoading()` from `src/components/test-images.ts` (jsdom never loads images).
 
+- Landing (`src/components/landing`, `design-system.md` §7.2): `HeroFlip`, `HeroCta`,
+  `LogoCloud` (stocks from `GET /api/rwa/screener?asset_type=stock&issuer=xstocks-ecosystem`,
+  issuer logos through `useIssuerLogo`), `WhyReiy` (Aceternity bento), `DecodeSection`
+  (`EncryptedText` rows over a real `<dl>`), `HowItWorks`, `FinalCta`, `RevealHeading` (an
+  `sr-only` `<h2>` plus `TextGenerateEffect` once on view), `Eyebrow`, and the line art in
+  `illustrations/` (`LineArt`, `Draw`, `Dot`). `usePrefersReducedMotion()` is the hydration-safe
+  reduced-motion check; `scrollToCommands` scrolls to and focuses `#commands`. Below-the-fold
+  sections load through `next/dynamic` in `app/page.tsx`. Tests stub the browser with
+  `stubLandingBrowser()` (`landing/test-env.ts`: everything in view, optional reduced motion).
+
 ## 6. Data fetching (REST)
 
 - Every request goes to our BFF (`/api/...`); never call CoinGecko, Jupiter or RPC from the
@@ -260,6 +270,7 @@ exported components; do not create other canvases.
 | `TokenCoin({ symbol, imageUrl?, size?, spinOnMount?, interactive?, className?, 'aria-label'? })` | Chrome coin with the ticker. `size`: `sm` 56px, `md` 96px, `lg` 160px. `spinOnMount` for the success state; `interactive={false}` to decorate. `imageUrl`: stock logo on the faces when its host is in `CORS_IMAGE_HOSTS` (`src/lib/cors-images.ts`), ticker only otherwise. |
 | `HeroAtmosphere()`                                                                               | The hero's light: spotlight glow, monochrome Aceternity `Spotlight`, Magic UI `Particles` (off under reduced motion).                                                                                                                                                        |
 | `ChromeText`, `CHROME_TEXT_CLASS`                                                                | 2D chrome text from tokens; decorative or display sizes only (its dark band is under 4.5:1).                                                                                                                                                                                 |
+| `GlobeStage(props)` (via `GlobeView` in `features/globe`)                                        | The Globe mode's dotted 3D globe. Only `features/globe/globe-view.tsx` uses it; it passes pins, the active pin and callbacks, and draws the HUD itself.                                                                                                                      |
 
 How they load:
 
@@ -273,6 +284,12 @@ How they load:
   throws (lost context, missing font).
 - `spin.ts` is the pure rotation model (drag, inertia, settle, arrow keys); test motion there.
 - Tests mock the scene module and `./webgl` (jsdom has no WebGL); see `hero-wordmark.test.tsx`.
+
+The globe's land dots are generated, not fetched from a third party: `node scripts/build-globe-dots.ts`
+samples Natural Earth land (the `world-atlas` package) on a Fibonacci sphere and writes
+`public/data/globe-dots.json` (base64 int16 lat/lng pairs, about 37 KB). Rerun it only when the
+sampling changes. Headquarters coordinates are the curated list in
+`features/globe/hq-locations.ts`; add an asset there by its CoinGecko RWA id.
 
 The typeface JSON was converted from `geist` 1.9.2 (`dist/fonts/geist-sans/Geist-SemiBold.ttf`)
 with opentype.js 1.3.4 and the algorithm of three's `TTFLoader`, keeping code points 0x20–0x7E
@@ -334,7 +351,8 @@ The skill's palettes are inputs; the colors in `design-system.md` win.
 4. App shell: header with mono nav, wallet button, region notice. Partly done: the home header
    (`src/components/site-header.tsx`: wordmark, `[ TOKENIZED US STOCKS ON SOLANA ]`, wallet
    button) and footer (`site-footer.tsx`: CoinGecko attribution, "Not available to US persons").
-   Still to do: mono nav once there is a second screen.
+   The mono nav (`Home`, `App`, `aria-current` on the current page) is in the header; the
+   Command Deck is section 15.
    - **4a. Done. Command Feed home (`/`).** `src/app/page.tsx` (server) renders the header, the
      hero line and `<CommandFeed>` inside `<Suspense>` (it reads the URL). Modules:
      - `features/commands/api.ts`: stream path, `commandsStreamUrl(wallet)` (adds `?wallet=` only
@@ -422,3 +440,49 @@ signing → executing → done`, with `expired` (new quote), `stale` (`COMMAND_S
 
 Open decisions that affect these tasks are listed in
 `packages/docs/frontend-setup-plan.md`.
+
+## 15. Command Deck (`/app`)
+
+The app screen. `src/app/app/page.tsx` (server) renders `<CommandDeck>` (`features/deck`) inside
+`<Suspense>`; `loading.tsx` and `error.tsx` sit next to it. Look and contrast rules are in
+`design-system.md` §7.3.
+
+Layout (≥ 1024 px): fixed `SiteHeader wide` with the mode switch in its centre slot; a left rail
+(`DeckRail`: COMMANDS, WATCHLIST, HOLDINGS, ALERTS with boxed counts, then the NYSE session, the
+freshness hint and the key hints); the stage; a right "You" column (`YouPanel`). Below 1024 px the
+rail is a liquid-glass bottom dock (`DeckDock`, safe-area padding) and "You" opens as a bottom
+sheet from HOLDINGS. Both layouts are in the DOM and switched with CSS, so there is no hydration
+flash. A skip link jumps to `#deck-main`; the page has one (visually hidden) `h1`.
+
+Modes live in `?view=` (`commands` default, `markets`, `globe`; `useDeckView`, `router.replace`,
+other params kept so the asset sheet's `?asset=&mint=` still works). The switch is a WAI-ARIA
+tablist (← → Home End) that controls the `#deck-stage` tabpanel.
+
+| Widget          | Data                                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Stage and queue | `useCommandFeed` (SSE `/api/stream/commands`; live prices arrive as `upsert`s)                                      |
+| Stage chart     | `GET /api/rwa/assets/{id}/chart?days=1` plus the command's live price; two-point close → price line without history |
+| Stage safety    | `useTokenSafety` (REST, then SSE `/api/stream/safety`)                                                              |
+| Markets         | `GET /api/rwa/screener` (stocks and ETFs, top 50) joined with the feed (token, vs close, liquidity, safety)         |
+| You             | `GET /api/rwa/wallets/{address}/balances` and `/pnl` under `walletKeys` (invalidated after a swap)                  |
+| Globe           | `GlobeView` from `features/globe`, loaded with `next/dynamic` (`ssr: false`)                                        |
+
+Rows the feed does not watch have no token, gap or liquidity in Markets (shown as `—`, safety "At
+trade"): the BFF has no route for the hub's watchlist rows yet.
+
+Keyboard (Commands view, off while a dialog or sheet is open and inside inputs, tabs and menus):
+J or ↓ next, K or ↑ previous, Enter the stage's primary action (Enter on a focused control keeps
+its own meaning), B buy. A selection change is announced once in a polite live region; price
+ticks are not.
+
+Actions reuse the feed's flow: buy and sell call `useTradeFlow().start` (TradeDialog), "Why?" and
+`view` commands open `AssetSheet`; Markets rows, heat tiles and globe pins open `AssetSheet`.
+
+Motion: `MotionConfig reducedMotion="user"`; the stage swaps with a spring (`LAYOUT_SPRING`) under
+`AnimatePresence mode="popLayout"`, the logo travels between row and stage (`layoutId`), queue rows
+animate with `layout`. The leaving stage copy is `inert` and `aria-hidden`. Under reduced motion
+there is no entrance, exit or logo travel.
+
+Tests: `features/deck/*.test.ts` (pure: view, why sentence, chart geometry, market rows, wallet
+summary, selection) and `components/command-deck.test.tsx` (fake `EventSource`, a URL store behind
+`next/navigation`, `next/dynamic` and `TokenCoin` mocked).

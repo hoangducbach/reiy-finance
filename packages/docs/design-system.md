@@ -25,7 +25,8 @@ Inputs:
    per screen: the chrome headline on the landing, the price on a token card, the order button in
    the trade panel.
 3. **Mystery through light, not decoration.** Depth comes from light: a spotlight, a soft radial
-   glow, a metallic reflection. No drop-shadow stacks, no borders on everything, no illustrations.
+   glow, a metallic reflection. No drop-shadow stacks, no borders on everything, no illustrations
+   outside the landing's line art (§7.2).
 4. **Data is the hero in the app.** Outside the landing hero, numbers and charts carry the screen.
    Typography and alignment do the work; chrome effects stay on the landing hero and on the
    token coin at the trade moments (section 6).
@@ -184,6 +185,42 @@ landed" success state. Both are React Three Fiber; code in `apps/web/src/compone
   time (one per dialog or success state), never one per list row. Keep everything else in the app
   2D.
 
+### 6.1 Globe (Command Deck, Globe mode)
+
+The third 3D place: tokenized stocks pinned at their headquarters on a dotted globe
+(`components/three/globe-scene.tsx`, loaded by `GlobeStage` through the same `ThreeStage` gate).
+It is a map, not chrome, so it is lit by shaders, not the studio environment.
+
+- Look: a blue-black sphere (between `--background` and `--card`) with a faint `--glow` fresnel rim
+  and key light, land as round dots in dimmed `--muted-foreground` fading towards the limb, a thin
+  `--glow` atmosphere shell, pins in `--foreground` (brighter and haloed when the asset has a live
+  command; `--warning` only for a safety alert), and 1px great-circle arcs from every pin to one
+  "Solana" node. Steel and white only.
+- Budget: six draw calls whatever the pin count (sphere, land points, arc segments, instanced
+  pins, halo points, atmosphere); no textures, no post-processing, no drei; about 6,900 land dots
+  from a 37 KB static file (25 KB gzipped). The scene chunk is 4.5 KB gzipped on top of the three
+  and R3F chunks the hero and coin already share (about 250 KB gzipped); the globe view itself is
+  about 9 KB. DPR `[1, 2]` (`[1, 1.5]` under 640px); the frameloop runs
+  only on screen, in a visible tab, with motion allowed.
+- Motion: a slow idle turn (one turn in about two minutes) that pauses while a pin is hovered and
+  stops for good after the first drag, click or selection; damped inertia after a fling; an eased
+  turn to a selected pin; a short light trail running along each arc. Under reduced motion: no idle
+  turn, no inertia, no trail, and a selection jumps to the pin. No zoom, so the page keeps its
+  scroll wheel; touch drags turn horizontally and let vertical swipes scroll.
+- HUD: a frosted card (`FROSTED_PANEL`) beside the hovered or selected pin with logo, name,
+  tokens, price, premium vs the NYSE close (sign and arrow), safety (icon and words) and two
+  actions; "Buy" is the one liquid-glass control. Docked in a corner without WebGL, below the
+  globe on phones.
+- Accessibility: the canvas is `aria-hidden`; the globe box is a focusable `role="group"` with
+  `aria-roledescription="3D globe"`, a visible focus ring and a hint shown on focus. Arrow keys
+  cycle the pins west to east, Home and End jump to the ends, Enter opens the asset, Escape
+  closes the card. A table of the same assets (city, price, premium or 24h change, safety) sits
+  beside the globe as the screen-reader source of truth; picking a row selects its pin. Without
+  WebGL the same dots draw as a flat SVG map with the pins.
+- Contrast, measured from Chromium screenshots (worst background pixel behind the glyphs, text
+  hidden) at 1440 and 390px: HUD text ≥ 6.8:1, list text ≥ 6.1:1 (muted on the
+  selected row), stats ≥ 6.8:1.
+
 ## 7. Components
 
 Built with shadcn/ui (Radix primitives), styled only through the tokens above.
@@ -205,8 +242,8 @@ Icons: Lucide only (installed by shadcn). No emoji as icons.
 ### 7.1 Trading surfaces
 
 The asset sheet and the trade dialog are lit, not flat: the pure dark `--background` (blue-black,
-never the grey `--popover`) with shaped light on it, like a product shot. The landing stays flat
-black with its top glow. Code: `TradeBackdrop` (`components/trade-backdrop.tsx`), `GlassControl`
+never the grey `--popover`) with shaped light on it, like a product shot. The landing hero keeps its
+top glow; its lower sections follow §7.2. Code: `TradeBackdrop` (`components/trade-backdrop.tsx`), `GlassControl`
 and `FROSTED_PANEL` (`components/glass.tsx`), the coin light in `TokenCoinSlot`.
 
 Backdrop recipe (all layers `aria-hidden`, no pointer events, at `-z-10` in an isolated surface):
@@ -249,6 +286,80 @@ hidden) at 1440 and 390px, refracting, frosted and reduced-transparency:
 | Quick amount, pressed, white on glass      | 9.5:1       |
 | "0 SOL Gasless", positive on glass         | 8.0:1       |
 | "Confirm and sign", dark on bright glass   | 12.8:1      |
+
+### 7.2 Landing
+
+The landing (`/`, `components/landing`) runs top to bottom: the chrome hero with a flip-words line
+and two liquid-glass CTAs, a logo cloud, the live Command Feed (users act from here; "Open the
+full deck" goes to `/app`), Why Reiy (bento), the safety decode, how it works and a final CTA.
+It extends §1 and §7.1 for this page only:
+
+- **Line art.** Feature tiles and steps carry geometric line drawings (the one place illustrations
+  are allowed): 1.25–1.5px strokes in `currentColor` at 20/50/85% opacity, one `--glow` accent
+  each, drawn once on view with Motion `pathLength`, static under reduced motion, `aria-hidden`.
+- **Glass.** CTAs and the logo pause button are liquid glass (`GlassControl`); the closing CTA
+  panel is one large `LiquidGlass` (the only liquid-glass panel); tiles, steps and the decode panel
+  are `FROSTED_PANEL`; marquee pills are `TRANSLUCENT_PANEL` (many move, so no blur).
+- **Light.** Section light is steel only: radial and conic `--glow` at ≤ 22%, edges masked so no
+  band shows where a section ends.
+- **Logos.** The logo cloud is the only full-color block: stock and issuer logos from the BFF and
+  the Solana mark (`simple-icons`). One accessible list; the marquee copy is `aria-hidden` and
+  inert; a pause toggle; a static wrapped grid under reduced motion; Solana and issuer pills only
+  when stocks fail to load.
+- **Text motion.** Section headings write in once (`TextGenerateEffect`), the decode rows
+  unscramble once in sequence (`EncryptedText`). Real text is always in the DOM for assistive
+  tech (an `sr-only` heading or value); the animated glyphs are `aria-hidden`. Reduced motion
+  shows final text at once. Springs or 200–600 ms ease-out, `whileInView` once.
+- **Contrast** (worst glyph-background pixel, Chromium screenshots at 1440 and 390px, refracting,
+  frosted and reduced-transparency): muted text on the refracting final CTA glass 5.1:1, muted
+  text elsewhere ≥ 5.9:1, white text ≥ 12.4:1, dark text on the bright CTA 13.1:1, decode
+  `--positive` 10.9:1.
+
+### 7.3 Command Deck
+
+The app screen (`/app`, code in `apps/web/src/features/deck`): not a card grid. A left rail of
+mono caps labels with boxed counts (COMMANDS, WATCHLIST, HOLDINGS, ALERTS), one stage in the
+middle, a quiet "You" column on the right; the §7.1 backdrop, fixed behind the page, static.
+
+- **Stage.** The selected command is the focal point: severity (icon and word), a large light
+  title (`font-light`, up to 2.75rem), ONE plain-language sentence that says why, a glowing line
+  chart, four key numbers in a `<dl>` with mono micro-labels (PRICE · VS CLOSE · LIQUIDITY ·
+  SAFETY; jargon labels have a tooltip), one primary action in bright liquid glass and "Why?" as an
+  outline button. Everything else waits behind a "Details" disclosure.
+- **Chart.** Monochrome: a 2px `--foreground` line, the same path blurred in `--glow` for the
+  glow, a `--glow` fill fading to clear, the NYSE close as a dashed `--muted-foreground` line with
+  its label, and a lit dot on the live price. No axes; direction and size are in the numbers next
+  to it. One `role="img"` with the values in its name.
+- **Queue.** The other commands as rows, not cards: logo, title, a 2px severity tick with icon and
+  word, one number. Hairline dividers, `--foreground` 5% on hover.
+- **Markets.** Pill filters in one liquid-glass group (pressed pill is cold white), a heat strip
+  of tiles tinted `--positive` / `--negative` at 8, 14 or 20% by the size of the gap with the
+  signed number and arrow written in every tile, then a clean table (sticky header, tabular
+  right-aligned numbers, stacked stock logo with issuer badge).
+- **Glass.** Liquid glass only on controls: the mode switch (Commands · Markets · Globe, the
+  selected tab a cold-white pill that slides), the market filters, the stage's primary action, the
+  connect button and, on phones, the bottom dock. The dock puts a 70% `--background` body inside
+  the glass because page content scrolls under it.
+- **Phones.** The rail becomes the dock (four 56px targets, safe-area padding) and "You" a bottom
+  sheet. The mode switch moves under the header.
+- **Motion.** Springs (stiffness 380, damping 34; about 300 ms): the stage cross-fades with a 16px
+  rise, the logo travels between the queue row and the stage, rows move with `layout`. Nothing
+  moves under reduced motion.
+
+Contrast, measured from Chromium screenshots at 1440 and 390px (worst background pixel behind
+the glyphs, text hidden), refracting, frosted and reduced-transparency:
+
+| Text                                         | Worst ratio |
+| -------------------------------------------- | ----------- |
+| Rail labels and boxed counts on the backdrop | 6.5:1       |
+| Stage micro-labels (PRICE, VS CLOSE, …)      | 5.2:1       |
+| Why sentence, YOU prompt (muted)             | 6.7:1       |
+| Severity word (positive) on the backdrop     | 10.3:1      |
+| Mode tabs, unselected, on glass              | 9.5:1       |
+| Mode tab, selected (dark on cold-white pill) | 15.1:1      |
+| Dock labels on glass                         | 9.1:1       |
+| "Buy $20", dark on bright glass              | 13.0:1      |
+| Heat tile number (negative on its tint)      | 5.8:1       |
 
 ## 8. Charts
 
