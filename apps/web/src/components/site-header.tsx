@@ -2,21 +2,36 @@
 
 import { useMotionValueEvent, useScroll } from 'motion/react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { usePathname } from 'next/navigation';
+import { useState, type ReactNode } from 'react';
 import { WalletButton } from '@/features/wallet/components/wallet-button';
 import { cn } from '@/lib/utils';
 
 /** Scroll distance (px) after which content passes under the header and it turns to glass. */
 export const HEADER_GLASS_AFTER_PX = 8;
 
+/** The two screens: the landing and the Command Deck. */
+const NAV = [
+  { href: '/', label: 'Home' },
+  { href: '/app', label: 'App' },
+] as const;
+
+export interface SiteHeaderProps {
+  /** Centre slot, e.g. the Command Deck's mode switch. Replaces the tagline. */
+  children?: ReactNode;
+  /** Full app width (1440 px) instead of the landing's reading width. */
+  wide?: boolean;
+}
+
 /**
  * Fixed header. At the top of the page it is transparent so the hero's light runs behind it; once
  * content scrolls under it, it becomes a glass bar (blur plus a translucent fill and a hairline).
  */
-export function SiteHeader() {
+export function SiteHeader({ children, wide = false }: SiteHeaderProps = {}) {
   const { scrollY } = useScroll();
   const [glass, setGlass] = useState(false);
   useMotionValueEvent(scrollY, 'change', (y) => setGlass(y > HEADER_GLASS_AFTER_PX));
+  const pathname = usePathname();
 
   return (
     <header
@@ -28,18 +43,50 @@ export function SiteHeader() {
           : 'border-transparent bg-transparent',
       )}
     >
-      <div className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between gap-4 px-5 md:px-8">
-        <div className="flex min-w-0 items-baseline gap-4">
+      <div
+        className={cn(
+          'mx-auto flex h-16 w-full items-center justify-between gap-4 px-5 md:px-8',
+          wide ? 'max-w-[1440px]' : 'max-w-5xl',
+        )}
+      >
+        <div className="flex min-w-0 items-center gap-5">
           <Link
             href="/"
             className="rounded-sm font-mono text-sm font-medium tracking-[0.32em] text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
           >
             REIY
           </Link>
-          <span className="hidden truncate font-mono text-xs tracking-[0.16em] text-foreground/75 uppercase md:inline">
-            [ Tokenized US stocks on Solana ]
-          </span>
+          <nav aria-label="Main">
+            <ul className="flex items-center">
+              {NAV.map((item) => {
+                const current = pathname === item.href;
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      aria-current={current ? 'page' : undefined}
+                      className={cn(
+                        'inline-flex h-11 min-w-11 items-center justify-center rounded-md px-2.5 font-mono text-xs tracking-[0.16em] uppercase transition-colors duration-200',
+                        'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+                        current
+                          ? 'text-foreground underline decoration-foreground/50 underline-offset-[6px]'
+                          : 'text-foreground/75 hover:text-foreground',
+                      )}
+                    >
+                      {item.label}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+          {children ? null : (
+            <span className="hidden truncate font-mono text-xs tracking-[0.16em] text-foreground/75 uppercase lg:inline">
+              [ Tokenized US stocks on Solana ]
+            </span>
+          )}
         </div>
+        {children}
         <WalletButton />
       </div>
     </header>

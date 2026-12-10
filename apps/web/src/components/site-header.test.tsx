@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import type * as MotionModule from 'motion/react';
 import type { MotionValue } from 'motion/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +7,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const scrollY = vi.hoisted(() => ({
   current: null as MotionValue<number> | null,
 }));
+
+const navigation = vi.hoisted(() => ({ pathname: '/' }));
+
+vi.mock('next/navigation', () => ({ usePathname: () => navigation.pathname }));
 
 vi.mock('motion/react', async (importOriginal) => {
   const actual: typeof MotionModule = await importOriginal();
@@ -29,6 +33,7 @@ const { SiteHeader, HEADER_GLASS_AFTER_PX } = await import('./site-header');
 afterEach(() => {
   cleanup();
   scrollY.current = null;
+  navigation.pathname = '/';
 });
 
 describe('SiteHeader', () => {
@@ -44,5 +49,27 @@ describe('SiteHeader', () => {
 
     act(() => scrollY.current!.set(0));
     expect(header.dataset.glass).toBe('false');
+  });
+
+  it('links Home and App and marks the current page', () => {
+    navigation.pathname = '/app';
+    render(<SiteHeader />);
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    const home = within(nav).getByRole('link', { name: 'Home' });
+    const app = within(nav).getByRole('link', { name: 'App' });
+    expect(home.getAttribute('href')).toBe('/');
+    expect(app.getAttribute('href')).toBe('/app');
+    expect(app.getAttribute('aria-current')).toBe('page');
+    expect(home.hasAttribute('aria-current')).toBe(false);
+  });
+
+  it('puts a centre slot in place of the tagline', () => {
+    render(
+      <SiteHeader wide>
+        <div role="tablist" aria-label="Deck view" />
+      </SiteHeader>,
+    );
+    expect(screen.getByRole('tablist', { name: 'Deck view' })).toBeTruthy();
+    expect(screen.queryByText('[ Tokenized US stocks on Solana ]')).toBeNull();
   });
 });
