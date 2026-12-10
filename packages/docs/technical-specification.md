@@ -305,6 +305,27 @@ Jupiter facts from the live API:
 - Keyless requests to `/swap/v2/order` work.
 - Ondo stocks route through USDC via JupiterZ RFQ and come back `gasless: true`.
 
+### 3.4. Static Geodata for the Globe Mode
+
+The Command Deck's Globe mode (`apps/web/src/features/globe`) pins each tokenized stock at its
+company headquarters. No geodata comes from an API at runtime:
+
+- **Headquarters:** a curated static list keyed by CoinGecko RWA asset id
+  (`features/globe/hq-locations.ts`, 24 entries; ids checked against `/rwas/list` on 2026-12-10).
+  Companies sit at the principal executive office of their latest annual report, ETFs at their
+  listing exchange (SPY at NYSE Arca, QQQ at Nasdaq, both New York). Remote-first companies
+  without a headquarters (Coinbase) and ids that would stack on another pin are left out; any
+  asset without an entry is still listed, without a pin.
+- **Land dots:** Natural Earth 1:110m land polygons (public domain) from the `world-atlas` 2.x
+  package (ISC), sampled at build time by `scripts/build-globe-dots.ts` (Fibonacci sphere,
+  point-in-polygon) into `apps/web/public/data/globe-dots.json`, served from our own origin.
+- **Prices and premiums:** the existing BFF only: `GET /api/rwa/screener` once (60 s cache), the
+  Command Feed stream for live prices and premiums vs the NYSE close, and, for the one asset under
+  the HUD, `GET /api/rwa/assets/{id}` plus the safety stream. No polling.
+
+Needs live confirmation: that the curated ids keep matching `/rwas/markets` (the globe lists an
+id with names only when the screener has no row for it).
+
 ---
 
 ## 4. Transaction Execution Specification: Jupiter Swap V2 Gasless & Ondo Routing
