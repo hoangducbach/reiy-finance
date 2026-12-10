@@ -48,7 +48,7 @@ export function TradeConfirmation({
   return (
     <div className={cn('flex flex-col gap-5', expired && 'opacity-60')}>
       <div className="relative overflow-hidden rounded-2xl border border-border-strong bg-linear-to-b from-secondary to-card shadow-2xl shadow-black">
-        <TokenCoinSlot symbol={chosen.symbol} className="mx-auto mt-4" />
+        <TokenCoinSlot symbol={chosen.symbol} interactive className="mx-auto mt-4" />
         <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-3 p-4 pt-2">
           <dt className="text-sm text-muted-foreground">
             {side === 'buy' ? 'You pay' : 'You sell'}

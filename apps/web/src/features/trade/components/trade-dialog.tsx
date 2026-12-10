@@ -206,7 +206,7 @@ function TradeDialogBody({
       return (
         <>
           <div className="flex flex-col items-center gap-3">
-            <TokenCoinSlot symbol={state.quote.chosen.symbol} />
+            <TokenCoinSlot symbol={state.quote.chosen.symbol} spinOnMount />
             <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-positive/25 bg-positive/12 px-2.5 font-mono text-[11px] tracking-[0.12em] text-positive uppercase">
               <CircleCheck aria-hidden="true" className="size-3.5" />
               Confirmed on Solana

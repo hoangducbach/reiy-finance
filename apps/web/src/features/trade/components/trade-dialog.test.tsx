@@ -210,9 +210,10 @@ describe('TradeDialog', () => {
 
     // The order, from decimal strings only.
     expect(screen.getByText('25 USDC')).toBeTruthy();
-    // The 3D coin mounts here later; the slot is decorative.
-    const coin = within(dialog()).getByText('SPYX', { selector: '[data-slot="token-coin"] *' });
-    expect(coin.closest('[data-slot="token-coin"]')?.getAttribute('aria-hidden')).toBe('true');
+    // The chrome coin is interactive here (its flat fallback in jsdom), named for screen readers.
+    const slot = dialog().querySelector('[data-slot="token-coin"][data-symbol="SPYX"]');
+    expect(slot?.getAttribute('aria-hidden')).toBeNull();
+    expect(within(dialog()).getByRole('img', { name: 'SPYX token coin' })).toBeTruthy();
     expect(screen.getByText('0.042087 SPYX')).toBeTruthy();
     expect(screen.getByText(prepared().explanation!)).toBeTruthy();
     expect(screen.getByText('0.041912 SPYON · SPYX gives 0.4% more')).toBeTruthy();
@@ -226,7 +227,12 @@ describe('TradeDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Confirm and sign' }));
 
     expect(await screen.findByRole('heading', { name: 'Order filled' })).toBeTruthy();
-    expect(dialog().querySelector('[data-slot="token-coin"][data-symbol="SPYX"]')).toBeTruthy();
+    // In the success state the coin is decoration only.
+    expect(
+      dialog()
+        .querySelector('[data-slot="token-coin"][data-symbol="SPYX"]')
+        ?.getAttribute('aria-hidden'),
+    ).toBe('true');
     expect(screen.getByText('Confirmed on Solana')).toBeTruthy();
     // Signed the exact bytes of the BFF transaction with the order's wallet.
     expect(session.signTransaction).toHaveBeenCalledTimes(1);

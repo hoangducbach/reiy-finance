@@ -1,23 +1,36 @@
+import { TokenCoin } from '@/components/three/token-coin';
 import { cn } from '@/lib/utils';
 
 /**
- * Mount point for the 3D chrome coin (`data-slot="token-coin"`). Until the 3D layer mounts there,
- * it shows a flat chrome disc with the symbol. The slot keeps its size either way, so swapping in
- * the canvas shifts nothing. Decorative: the symbol is already in the dialog title.
+ * The chrome token coin in the trade views (`data-slot="token-coin"`). The 3D coin loads lazily;
+ * until then, or without WebGL, its flat fallback holds the same box, so nothing shifts.
+ *
+ * Interactive in the confirmation (drag or arrow keys turn it). Decorative in the success state,
+ * where it spins once and the symbol is already in the heading.
  */
-export function TokenCoinSlot({ symbol, className }: { symbol: string; className?: string }) {
+export function TokenCoinSlot({
+  symbol,
+  interactive = false,
+  spinOnMount = false,
+  className,
+}: {
+  symbol: string;
+  interactive?: boolean;
+  spinOnMount?: boolean;
+  className?: string;
+}) {
   return (
     <div
       data-slot="token-coin"
       data-symbol={symbol}
-      aria-hidden="true"
-      className={cn('pointer-events-none flex size-20 items-center justify-center', className)}
+      aria-hidden={interactive ? undefined : true}
+      className={cn(
+        'flex size-24 items-center justify-center',
+        !interactive && 'pointer-events-none',
+        className,
+      )}
     >
-      <div className="flex size-16 items-center justify-center rounded-full bg-linear-to-b from-foreground via-muted-foreground to-border-strong shadow-xl ring-1 shadow-foreground/10 ring-foreground/25">
-        <span className="font-mono text-[11px] font-medium tracking-[0.08em] text-primary-foreground">
-          {symbol.slice(0, 5)}
-        </span>
-      </div>
+      <TokenCoin symbol={symbol} size="md" interactive={interactive} spinOnMount={spinOnMount} />
     </div>
   );
 }
