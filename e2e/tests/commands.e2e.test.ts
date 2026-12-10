@@ -14,6 +14,7 @@ import { BFF_URL } from '../support/env';
 import {
   ATTRIBUTION,
   COMMAND_FEED,
+  EMPTY_WALLET,
   FEED_ONDO,
   FEED_XSTOCK,
   PAUSED_MINT,
@@ -261,6 +262,26 @@ describe('POST /api/commands/prepare', () => {
       expect(call.query).not.toHaveProperty('referralAccount');
       expect(call.query).not.toHaveProperty('excludeRouters');
     }
+  });
+
+  it('refuses a buy from a wallet without USDC before asking Jupiter', async () => {
+    const open = await marketOpen();
+    const since = await mock.mark();
+    const response = await prepare({ commandId: BUY_ID, amount: '20', taker: EMPTY_WALLET });
+    // During the regular session the buy is stale before the wallet is read.
+    if (open) {
+      expectApiError(response, 409, 'COMMAND_STALE');
+      return;
+    }
+    expectApiError(response, 422, 'ORDER_NOT_BUILDABLE');
+    expect(response.body.error.details).toEqual({
+      reason: 'INSUFFICIENT_FUNDS',
+      code: null,
+      mint: USDC_MINT,
+      needRaw: '20000000',
+      haveRaw: '0',
+    });
+    expect((await mock.requests({ since, upstream: 'jupiter' })).length).toBe(0);
   });
 
   it('rejects a view command with 400', async () => {

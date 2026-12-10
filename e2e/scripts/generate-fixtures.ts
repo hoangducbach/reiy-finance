@@ -64,6 +64,11 @@ const trader = key('wallet-trader');
 const emptyWallet = key('wallet-empty');
 /** Holds SOL for fees, so Jupiter (when JupiterZ is excluded) lets it pay its own way. */
 const solPayer = key('wallet-sol-payer');
+/**
+ * Holds USDC but only 0.001 SOL, and the mock Jupiter builds it an order it pays fees for itself:
+ * the BFF must refuse it (INSUFFICIENT_SOL_FOR_GAS) instead of asking the wallet to sign.
+ */
+const lowSol = key('wallet-low-sol');
 const gaslessSponsor = key('jupiter-gasless-sponsor');
 
 const mints: Record<string, MintSpec> = {
@@ -131,10 +136,11 @@ function encodeTokenAccount(mint: PublicKey, owner: PublicKey, amount: bigint): 
   return data;
 }
 
-/** Token accounts held by the trader wallet (the empty wallet holds none). */
+/** Token accounts held by the trader and low-SOL wallets (the empty wallet holds none). */
 const holdings = [
-  { mint: 'xstock', amount: 1_250_000_000n }, // 12.5 xStock (8 decimals)
-  { mint: 'usdc', amount: 500_000_000n }, // 500 USDC (6 decimals)
+  { owner: trader, mint: 'xstock', amount: 1_250_000_000n }, // 12.5 xStock (8 decimals)
+  { owner: trader, mint: 'usdc', amount: 500_000_000n }, // 500 USDC (6 decimals)
+  { owner: lowSol, mint: 'usdc', amount: 50_000_000n }, // 50 USDC
 ] as const;
 
 /**
@@ -185,15 +191,22 @@ const fixtures = {
     empty: emptyWallet.toBase58(),
     solPayer: solPayer.toBase58(),
     gaslessSponsor: gaslessSponsor.toBase58(),
+    lowSol: lowSol.toBase58(),
   },
-  tokenAccounts: holdings.map(({ mint, amount }) => {
+  /** SOL balances (`getBalance`); any other wallet holds 0 lamports. */
+  lamports: {
+    [trader.toBase58()]: 0,
+    [solPayer.toBase58()]: 1_000_000_000, // 1 SOL
+    [lowSol.toBase58()]: 1_000_000, // 0.001 SOL: below the BFF's 0.005 SOL fee floor
+  },
+  tokenAccounts: holdings.map(({ owner, mint, amount }) => {
     const spec = mints[mint]!;
-    const address = getAssociatedTokenAddressSync(spec.address, trader, false, spec.programId);
-    const data = encodeTokenAccount(spec.address, trader, amount);
+    const address = getAssociatedTokenAddressSync(spec.address, owner, false, spec.programId);
+    const data = encodeTokenAccount(spec.address, owner, amount);
     return {
       address: address.toBase58(),
       mint: spec.address.toBase58(),
-      owner: trader.toBase58(),
+      owner: owner.toBase58(),
       programId: spec.programId.toBase58(),
       amount: amount.toString(),
       decimals: spec.fixture.decimals,
@@ -208,6 +221,8 @@ const fixtures = {
   swapTransactionBase64: buildSwapTransaction(trader, gaslessSponsor),
   /** Order the SOL payer pays for itself: one required signer (the SOL payer). */
   selfPaidSwapTransactionBase64: buildSwapTransaction(solPayer),
+  /** Order the low-SOL wallet would pay for itself (the BFF never returns it). */
+  lowSolSwapTransactionBase64: buildSwapTransaction(lowSol),
   /** Signature the mock /execute returns on success (64 deterministic bytes, base58). */
   executeSignature: getBase58Decoder().decode(
     Buffer.concat([seed('signature-a'), seed('signature-b')]),

@@ -6,6 +6,9 @@ import type { Connection } from '@solana/web3.js';
 /** The only Connection method the balance reader uses, so tests can pass a fake. */
 export type TokenBalanceReader = Pick<Connection, 'getParsedTokenAccountsByOwner'>;
 
+/** The only Connection method {@link getLamportBalance} uses. */
+export type LamportBalanceReader = Pick<Connection, 'getBalance'>;
+
 const RPC_SERVICE = 'solana-rpc';
 const RAW_AMOUNT = /^\d+$/;
 
@@ -74,6 +77,31 @@ export async function getTokenRawBalance(
     return info.state === 'frozen' ? 0n : BigInt(info.amount);
   }
   return 0n;
+}
+
+/**
+ * SOL balance of `owner` in lamports (one `getBalance` call, `confirmed` commitment).
+ *
+ * @throws UpstreamError('solana-rpc') when the RPC call fails or returns something that is not a
+ * non-negative integer.
+ */
+export async function getLamportBalance(
+  connection: LamportBalanceReader,
+  owner: string,
+): Promise<bigint> {
+  let lamports: unknown;
+  try {
+    lamports = await connection.getBalance(new PublicKey(owner), 'confirmed');
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new UpstreamError(RPC_SERVICE, null, `getBalance(${owner}) failed: ${detail}`, {
+      cause: err,
+    });
+  }
+  if (typeof lamports !== 'number' || !Number.isSafeInteger(lamports) || lamports < 0) {
+    throw new UpstreamError(RPC_SERVICE, null, 'getBalance returned an unexpected value');
+  }
+  return BigInt(lamports);
 }
 
 function pubkeyOf(entry: unknown): string | null {

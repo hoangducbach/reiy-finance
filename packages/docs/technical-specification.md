@@ -399,6 +399,7 @@ export function enforceIssuerPairConstraints(params: SwapQuoteParams): SwapQuote
 - Automatic gasless mechanism: Jupiter pays the network fee when the `taker` holds less than 0.01 SOL and the trade is worth about $10 or more (for example, a new Privy wallet funded only with USDC). Jupiter then takes its cost from the swapped asset, so the top-level `feeBps` exceeds `platformFee.feeBps`. The order response has an explicit `gasless` flag; the BFF also checks `signatureFeePayer !== taker` to show the "0 SOL Gasless" badge. A JupiterZ market maker may pay the fee too, even for takers that hold SOL.
 - **Decision (MVP): referral fees are off.** Automatic gasless does not apply when `referralAccount`/`referralFee` are sent, so a referral would block USDC-only wallets. Leave `JUPITER_REFERRAL_ACCOUNT` empty. Revisit after the hackathon: drop the referral only for low-SOL takers, or sponsor fees with an integrator `payer`.
 - When Jupiter cannot build a transaction it returns `transaction: ""` with an `errorCode` (for example 2 = not enough SOL for gas, 3 = below the gasless minimum). The BFF returns a clear error and the client must not ask the user to sign. Trades under about $10 from USDC-only wallets hit this case, so the UI must enforce a minimum amount.
+- **Wallet funds are checked before any signature.** Jupiter can build a transaction for a wallet that cannot pay for it, and wallets (MetaMask, Phantom, ...) can only show a generic "simulation failed" error for SPL-token failures. So the BFF checks first and answers `422 ORDER_NOT_BUILDABLE` instead of returning a transaction: a buy reads the taker's USDC associated token account (one RPC call, before `/order`; missing, frozen or below the raw amount → `INSUFFICIENT_FUNDS`), a sell with an empty RWA account gets the same reason, and an order the taker pays fees for (not gasless) needs at least 0.005 SOL in the wallet (one `getBalance` call after `/order`; below → `INSUFFICIENT_SOL_FOR_GAS`). 0.005 SOL covers the signature and priority fees plus rent for a new token account.
 - The `x-api-key` header is optional: keyless requests work at a lower rate limit.
 
 **Step 2 — Client-side signing & execution (`POST https://api.jup.ag/swap/v2/execute`):**
@@ -597,7 +598,9 @@ moment works in every session.
 2. Otherwise it quotes the asset's top two Solana tokens with Jupiter for the same USDC amount, in
    parallel, picks the one that yields the most shares after fees (normalised by each token's
    active multiplier), runs the safety guard on it, and returns the order like
-   `POST /api/swap/quote` plus `chosen`, `alternatives` and a templated `explanation`.
+   `POST /api/swap/quote` plus `chosen`, `alternatives` and a templated `explanation`. The wallet
+   checks of §4.2 apply: one USDC balance read before any quote (`INSUFFICIENT_FUNDS`), and a SOL
+   read only when the chosen order is not gasless (`INSUFFICIENT_SOL_FOR_GAS`).
 3. The client signs and executes through `POST /api/swap/execute` as usual.
 
 ### 8.5. Out of scope for the hackathon

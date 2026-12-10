@@ -76,16 +76,23 @@ function jupiterOrder(params: JupiterOrderParams, overrides: Partial<JupiterOrde
 
 /** The taker's Token-2022 ATA for RWA_MINT: the only account Jupiter spends from. */
 const TAKER_ATA = new PublicKey(findAssociatedTokenAddress(TAKER, RWA_MINT, true));
+/** The taker's USDC ATA (legacy SPL Token program): what a buy spends. */
+const TAKER_USDC_ATA = new PublicKey(findAssociatedTokenAddress(TAKER, SOLANA_USDC_MINT, false));
 
-function tokenAccount(amount: string, state = 'initialized', pubkey: PublicKey = TAKER_ATA) {
+function tokenAccount(
+  amount: string,
+  state = 'initialized',
+  pubkey: PublicKey = TAKER_ATA,
+  mint: string = RWA_MINT,
+) {
   return {
     pubkey,
     account: {
       data: {
-        program: 'spl-token-2022',
+        program: mint === SOLANA_USDC_MINT ? 'spl-token' : 'spl-token-2022',
         parsed: {
           type: 'account',
-          info: { mint: RWA_MINT, owner: TAKER, state, tokenAmount: { amount } },
+          info: { mint, owner: TAKER, state, tokenAmount: { amount } },
         },
         space: 165,
       },
@@ -104,26 +111,37 @@ function legacyMintAccount(decimals: number) {
   return { owner: LEGACY_TOKEN_PROGRAM, data, executable: false, lamports: 1, rentEpoch: 0 };
 }
 
+function usdcAccount(amount: string) {
+  return tokenAccount(amount, 'initialized', TAKER_USDC_ATA, SOLANA_USDC_MINT);
+}
+
 let orderOverrides: Partial<JupiterOrder>;
+/** The taker's accounts of RWA_MINT. */
 let tokenAccounts: unknown[];
+/** The taker's USDC accounts. */
+let usdcAccounts: unknown[];
+let lamports: number;
 
 function makeDeps() {
   const getAccountInfo = vi.fn(async () => legacyMintAccount(8));
-  const getParsedTokenAccountsByOwner = vi.fn(async () => ({
-    context: { slot: 1 },
-    value: tokenAccounts,
-  }));
+  const getParsedTokenAccountsByOwner = vi.fn(
+    async (_owner: PublicKey, filter: { mint: PublicKey }) => ({
+      context: { slot: 1 },
+      value: filter.mint.toBase58() === SOLANA_USDC_MINT ? usdcAccounts : tokenAccounts,
+    }),
+  );
+  const getBalance = vi.fn(async () => lamports);
   const getOrder = vi.fn(async (params: JupiterOrderParams) =>
     jupiterOrder(params, orderOverrides),
   );
   const execute = vi.fn();
   const now = vi.fn(() => NOW_MS);
   const deps: SwapQuoteDeps = {
-    solana: { getAccountInfo, getParsedTokenAccountsByOwner } as unknown as Connection,
+    solana: { getAccountInfo, getParsedTokenAccountsByOwner, getBalance } as unknown as Connection,
     jupiter: { getOrder, execute } as unknown as JupiterClient,
     now,
   };
-  return { deps, getAccountInfo, getParsedTokenAccountsByOwner, getOrder };
+  return { deps, getAccountInfo, getParsedTokenAccountsByOwner, getBalance, getOrder };
 }
 
 let fakes: ReturnType<typeof makeDeps>;
@@ -170,6 +188,8 @@ function orderParams(): JupiterOrderParams {
 beforeEach(() => {
   orderOverrides = {};
   tokenAccounts = [tokenAccount('1000000000')];
+  usdcAccounts = [usdcAccount('500000000')];
+  lamports = 1_000_000_000;
   inspectMock.mockReset();
   inspectMock.mockResolvedValue(safetyReport());
   fakes = makeDeps();
@@ -201,7 +221,62 @@ describe('POST /api/swap/quote: buy', () => {
       },
     });
     expect(inspectMock).toHaveBeenCalledWith(fakes.deps.solana, RWA_MINT, fakes.deps.now);
-    // A buy never reads the taker's RWA balance.
+    // A buy reads the taker's USDC balance once, never its RWA balance.
+    expect(fakes.getParsedTokenAccountsByOwner).toHaveBeenCalledTimes(1);
+    const [owner, filter, commitment] = fakes.getParsedTokenAccountsByOwner.mock
+      .calls[0] as unknown as [PublicKey, { mint: PublicKey }, string];
+    expect(owner.toBase58()).toBe(TAKER);
+    expect(filter.mint.toBase58()).toBe(SOLANA_USDC_MINT);
+    expect(commitment).toBe('confirmed');
+  });
+
+  it.each([
+    ['no USDC account', () => [], '0'],
+    ['0 USDC', () => [usdcAccount('0')], '0'],
+    ['less USDC than the order', () => [usdcAccount('24999999')], '24999999'],
+    [
+      'a frozen USDC account',
+      () => [tokenAccount('900000000', 'frozen', TAKER_USDC_ATA, SOLANA_USDC_MINT)],
+      '0',
+    ],
+  ])(
+    'returns 422 INSUFFICIENT_FUNDS for %s before calling Jupiter',
+    async (_label, accounts, haveRaw) => {
+      usdcAccounts = accounts();
+      const { status, json } = await quote(buyBody({ amount: '25' }));
+      expect(status).toBe(422);
+      expect(json.error?.code).toBe('ORDER_NOT_BUILDABLE');
+      expect(json.error?.details).toStrictEqual({
+        reason: 'INSUFFICIENT_FUNDS',
+        code: null,
+        mint: SOLANA_USDC_MINT,
+        needRaw: '25000000',
+        haveRaw,
+      });
+      expect(fakes.getOrder).not.toHaveBeenCalled();
+    },
+  );
+
+  it('accepts a USDC balance equal to the order amount', async () => {
+    usdcAccounts = [usdcAccount('25000000')];
+    const { status } = await quote(buyBody({ amount: '25' }));
+    expect(status).toBe(200);
+  });
+
+  it('ignores USDC outside the associated token account, since Jupiter spends from it', async () => {
+    usdcAccounts = [tokenAccount('900000000', 'initialized', PublicKey.unique(), SOLANA_USDC_MINT)];
+    const { status, json } = await quote(buyBody());
+    expect(status).toBe(422);
+    expect(json.error?.details).toMatchObject({ reason: 'INSUFFICIENT_FUNDS', haveRaw: '0' });
+  });
+
+  it('checks the safety guard before the balance', async () => {
+    inspectMock.mockResolvedValue(
+      safetyReport({ canTrade: false, isPaused: true, blockReason: 'MINT_PAUSED_BY_ISSUER' }),
+    );
+    usdcAccounts = [];
+    const { status } = await quote(buyBody());
+    expect(status).toBe(409);
     expect(fakes.getParsedTokenAccountsByOwner).not.toHaveBeenCalled();
   });
 
@@ -303,30 +378,42 @@ describe('POST /api/swap/quote: sell', () => {
     expect(orderParams().rawAmount).toBe('100000000');
   });
 
-  it('returns 400 when the tokens sit outside the ATA only', async () => {
+  it('returns 422 INSUFFICIENT_FUNDS when the tokens sit outside the ATA only', async () => {
     tokenAccounts = [tokenAccount('900000000', 'initialized', PublicKey.unique())];
-    const { status } = await quote(sellBody({ amount: '1' }));
-    expect(status).toBe(400);
+    const { status, json } = await quote(sellBody({ amount: '1' }));
+    expect(status).toBe(422);
+    expect(json.error?.details).toMatchObject({ reason: 'INSUFFICIENT_FUNDS' });
     expect(fakes.getOrder).not.toHaveBeenCalled();
   });
 
-  it('returns 400 when the ATA is frozen', async () => {
+  it('returns 422 INSUFFICIENT_FUNDS when the ATA is frozen', async () => {
     tokenAccounts = [tokenAccount('900000000', 'frozen')];
-    const { status } = await quote(sellBody({ amount: '5' }));
-    expect(status).toBe(400);
+    const { status, json } = await quote(sellBody({ amount: '5' }));
+    expect(status).toBe(422);
+    expect(json.error?.details).toMatchObject({ reason: 'INSUFFICIENT_FUNDS' });
     expect(fakes.getOrder).not.toHaveBeenCalled();
   });
 
   it.each([
     ['no token account', () => []],
     ['a zero balance', () => [tokenAccount('0')]],
-  ])('returns 400 for %s and does not call Jupiter', async (_label, accounts) => {
-    tokenAccounts = accounts();
-    const { status, json } = await quote(sellBody({ amount: '1' }));
-    expect(status).toBe(400);
-    expect(json.error?.code).toBe('BAD_REQUEST');
-    expect(fakes.getOrder).not.toHaveBeenCalled();
-  });
+  ])(
+    'returns 422 INSUFFICIENT_FUNDS for %s and does not call Jupiter',
+    async (_label, accounts) => {
+      tokenAccounts = accounts();
+      const { status, json } = await quote(sellBody({ amount: '1' }));
+      expect(status).toBe(422);
+      expect(json.error?.code).toBe('ORDER_NOT_BUILDABLE');
+      expect(json.error?.details).toStrictEqual({
+        reason: 'INSUFFICIENT_FUNDS',
+        code: null,
+        mint: RWA_MINT,
+        needRaw: null,
+        haveRaw: '0',
+      });
+      expect(fakes.getOrder).not.toHaveBeenCalled();
+    },
+  );
 
   it('returns 400 when the amount rounds down to 0 raw units', async () => {
     inspectMock.mockResolvedValue(safetyReport({ activeMultiplier: 2 }));
@@ -451,6 +538,64 @@ describe('POST /api/swap/quote: Jupiter order', () => {
     orderOverrides = { router: 'jupiterz', feeBps: 5, expireAt: '1800000060' };
     const { json } = await quote(buyBody());
     expect(json.data).toMatchObject({ router: 'jupiterz', feeBps: 5, expireAt: '1800000060' });
+  });
+
+  it('returns 422 INSUFFICIENT_SOL_FOR_GAS when the taker pays fees and lacks SOL', async () => {
+    lamports = 0;
+    const { status, json } = await quote(buyBody());
+    expect(status).toBe(422);
+    expect(json.error?.code).toBe('ORDER_NOT_BUILDABLE');
+    expect(json.error?.details).toStrictEqual({
+      reason: 'INSUFFICIENT_SOL_FOR_GAS',
+      code: null,
+      needLamports: '5000000',
+      haveLamports: '0',
+    });
+    expect(json).not.toHaveProperty('data');
+    expect(fakes.getBalance).toHaveBeenCalledTimes(1);
+    const [owner, commitment] = fakes.getBalance.mock.calls[0] as unknown as [PublicKey, string];
+    expect(owner.toBase58()).toBe(TAKER);
+    expect(commitment).toBe('confirmed');
+  });
+
+  it('checks SOL for a self-paid sell too', async () => {
+    lamports = 4_999_999;
+    const { status, json } = await quote(sellBody());
+    expect(status).toBe(422);
+    expect(json.error?.details).toMatchObject({
+      reason: 'INSUFFICIENT_SOL_FOR_GAS',
+      haveLamports: '4999999',
+    });
+  });
+
+  it('returns the order when the self-paying taker holds enough SOL', async () => {
+    lamports = 5_000_000;
+    const { status } = await quote(buyBody());
+    expect(status).toBe(200);
+    expect(fakes.getBalance).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not read SOL for a gasless order', async () => {
+    lamports = 0;
+    orderOverrides = { signatureFeePayer: JUPITER_PAYER, gasless: true };
+    const { status, json } = await quote(buyBody());
+    expect(status).toBe(200);
+    expect(json.data?.gasless).toBe(true);
+    expect(fakes.getBalance).not.toHaveBeenCalled();
+  });
+
+  it('does not read SOL when Jupiter built no transaction', async () => {
+    orderOverrides = { transaction: null, error: null };
+    await quote(buyBody());
+    expect(fakes.getBalance).not.toHaveBeenCalled();
+  });
+
+  it('maps a SOL balance RPC failure to 502', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    fakes.getBalance.mockRejectedValue(new Error('rpc down'));
+    const { status, json } = await quote(buyBody());
+    expect(status).toBe(502);
+    expect(json.error?.code).toBe('UPSTREAM_ERROR');
   });
 
   it('maps a Jupiter rate limit to 429', async () => {

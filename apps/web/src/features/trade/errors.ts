@@ -1,5 +1,7 @@
 import type { Command } from '@reiy/core';
 import { isBffError, type BffErrorCode } from '@/lib/api';
+import { formatTokenAmount } from '@/lib/format';
+import { USDC_DECIMALS, rawToDecimal } from './amount';
 import type { TradeSide } from './api';
 
 /**
@@ -82,7 +84,7 @@ export function describeTradeError(error: unknown, context: TradeErrorContext): 
       };
 
     case 'ORDER_NOT_BUILDABLE':
-      return { code: error.code, ...notBuildable(details.reason, context) };
+      return { code: error.code, ...notBuildable(details, context) };
 
     case 'GEO_BLOCKED':
       return {
@@ -196,12 +198,18 @@ function staleText(reason: unknown, { side, symbol, assetName }: TradeErrorConte
   }
 }
 
+/** Raw USDC from error details as `"12.34"`, or null when it is not a raw amount. */
+function usdcFromRaw(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !/^\d+$/.test(raw)) return null;
+  return formatTokenAmount(rawToDecimal(raw, USDC_DECIMALS), { maxDecimals: 2 });
+}
+
 function notBuildable(
-  reason: unknown,
+  details: Record<string, unknown>,
   { side, symbol }: TradeErrorContext,
 ): Pick<TradeErrorView, 'title' | 'message' | 'action'> {
   const buy = side === 'buy';
-  switch (reason) {
+  switch (details.reason) {
     case 'BELOW_GASLESS_MINIMUM':
       return buy
         ? {
@@ -214,28 +222,45 @@ function notBuildable(
             message: 'Half of your position is worth less than the gas-free minimum (about $10).',
             action: 'none',
           };
-    case 'INSUFFICIENT_FUNDS':
-      return buy
-        ? {
-            title: 'Not enough USDC',
-            message: 'Add USDC to your wallet, or try a smaller amount.',
-            action: 'edit-amount',
-          }
-        : {
-            title: `Not enough ${symbol}`,
-            message: `Your wallet does not hold enough ${symbol} for this sale.`,
-            action: 'none',
-          };
+    case 'INSUFFICIENT_FUNDS': {
+      if (!buy) {
+        return {
+          title: `Not enough ${symbol}`,
+          message:
+            details.haveRaw === '0'
+              ? `Your wallet holds no ${symbol} to sell.`
+              : `Your wallet does not hold enough ${symbol} for this sale.`,
+          action: 'none',
+        };
+      }
+      // Sent by the BFF's own balance check, before Jupiter is asked (API.md).
+      const need = usdcFromRaw(details.needRaw);
+      const have = usdcFromRaw(details.haveRaw);
+      if (need === null || have === null) {
+        return {
+          title: 'Not enough USDC',
+          message: 'Add USDC to your wallet, or try a smaller amount.',
+          action: 'edit-amount',
+        };
+      }
+      return {
+        title: 'Not enough USDC',
+        message: `Add USDC to your wallet. You have ${have} USDC; this order needs ${need} USDC.`,
+        // An empty wallet gains nothing from a smaller amount: add USDC, then ask again.
+        action: details.haveRaw === '0' ? 'retry' : 'edit-amount',
+      };
+    }
     case 'INSUFFICIENT_SOL_FOR_GAS':
+      // The BFF asks for 0.005 SOL; "about 0.01" leaves room for a second trade.
       return buy
         ? {
-            title: 'Not enough SOL for the network fee',
-            message: 'Try $10 or more for a gas-free trade, or add a little SOL to your wallet.',
+            title: 'Not enough SOL for fees',
+            message: 'Add about 0.01 SOL for fees, or buy $10 or more to go gas-free.',
             action: 'edit-amount',
           }
         : {
-            title: 'Not enough SOL for the network fee',
-            message: 'Add a little SOL to your wallet to pay the network fee.',
+            title: 'Not enough SOL for fees',
+            message: 'Add about 0.01 SOL to your wallet for fees.',
             action: 'none',
           };
     case 'MISSING_TOKEN_ACCOUNT':

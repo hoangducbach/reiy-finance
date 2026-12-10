@@ -15,6 +15,8 @@ export const EMPTY_WALLET = solana.wallets.empty;
 /** Holds SOL: with JupiterZ excluded, the mock builds an order it alone signs and pays for. */
 export const SOL_PAYER = solana.wallets.solPayer;
 export const GASLESS_SPONSOR = solana.wallets.gaslessSponsor;
+/** Holds 50 USDC and 0.001 SOL; the mock Jupiter builds it a self-paid (not gasless) order. */
+export const LOW_SOL_WALLET = solana.wallets.lowSol;
 
 /** Raw xStock balance of the trader's associated token account. */
 export const TRADER_XSTOCK_RAW = solana.tokenAccounts.find((a) => a.mint === XSTOCK_MINT)!.amount;

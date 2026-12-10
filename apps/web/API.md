@@ -143,10 +143,32 @@ the MVP, so the Ondo USDC-only rule always holds.
   places). The BFF reads the raw balance of the taker's associated token account (the only account
   Jupiter spends from; a frozen ATA counts as 0) and computes the raw amount with
   `computeSafeSellRawAmount` (Scaled UI multiplier, capped at that balance). A zero balance is
-  `400 BAD_REQUEST`. An amount above the balance is capped silently; `inAmount` shows the result.
+  `422 ORDER_NOT_BUILDABLE` with reason `INSUFFICIENT_FUNDS` (see below). An amount above the
+  balance is capped silently; `inAmount` shows the result.
 - The RWA mint goes through the Token2022SafetyGuard first. Blocked → `409 TRADE_BLOCKED`.
+- Buy: after the guard, the BFF reads the taker's USDC associated token account (one
+  `getParsedTokenAccountsByOwner` call; a missing or frozen account counts as 0) and compares raw
+  units. Less than the order → `422 ORDER_NOT_BUILDABLE`, reason `INSUFFICIENT_FUNDS`, and Jupiter
+  is not called.
 - `enforceIssuerPairConstraints` runs on the final params.
 - Jupiter returns no transaction → `422 ORDER_NOT_BUILDABLE` with `details: { reason, code }`.
+- Jupiter returns a transaction the taker pays fees for (not gasless): the BFF reads the taker's SOL
+  (one `getBalance` call). Under 0.005 SOL (`5000000` lamports: signature and priority fees plus
+  rent for a new token account) → `422 ORDER_NOT_BUILDABLE`, reason `INSUFFICIENT_SOL_FOR_GAS`,
+  and no transaction is returned. Gasless orders cost no extra RPC call.
+- `422 ORDER_NOT_BUILDABLE` `details.reason` values:
+
+  | `reason`                         | When                                                                    | Extra `details`                                 |
+  | -------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------- |
+  | `INSUFFICIENT_FUNDS`             | BFF check: USDC below the buy amount, or an empty RWA account on a sell | `mint`, `needRaw` (null for sells), `haveRaw`   |
+  | `INSUFFICIENT_SOL_FOR_GAS`       | BFF check: self-paid order under 0.005 SOL; or Jupiter's `errorCode`    | `needLamports`, `haveLamports` (BFF check only) |
+  | `BELOW_GASLESS_MINIMUM`          | Jupiter: under the gasless minimum (about $10)                          |                                                 |
+  | `MISSING_TOKEN_ACCOUNT`          | Jupiter: no token account for the input token                           |                                                 |
+  | `QUOTE_NOT_BUILDABLE`, `UNKNOWN` | Jupiter: anything else                                                  |                                                 |
+
+  `code` is Jupiter's `errorCode`, or `null` for the BFF's own checks. Amounts are raw integer
+  strings. The client shows these reasons as plain sentences and never asks the wallet to sign.
+
 - `200` body:
 
 ```json
@@ -410,7 +432,7 @@ bought.") before any upstream call.
   buy commands. Sell commands ignore it: they always sell half of the position.
 - `400 BAD_REQUEST`: invalid body or command id, a command of the devnet demo asset
   (`reiy-demo`), a `view` command (`off_hours_gap`, `safety_alert`: nothing to prepare), a buy
-  without `amount`, a sell of a position too small to halve, a zero balance.
+  without `amount`, a sell of a position too small to halve.
 - The command is re-checked against fresh data: the hub's snapshot of the asset when the hub runs
   and watches it, else a fresh REST snapshot; every token of the asset goes through the
   Token2022SafetyGuard again (fresh RPC read). Exit thresholds apply (`isCommandStillValid`).
@@ -452,5 +474,8 @@ interface CommandPrepareData extends SwapQuoteData {
 ```
 
 - Otherwise the `POST /api/swap/quote` rules: `409 TRADE_BLOCKED`, `422 ORDER_NOT_BUILDABLE`
-  (no candidate could be built; the command token's reason), `429`/`502`.
+  (no candidate could be built; the command token's reason), `429`/`502`. The wallet checks
+  apply too: a buy reads the USDC balance once, before any quote (`INSUFFICIENT_FUNDS`, no
+  Jupiter call); a sell of an empty account is `INSUFFICIENT_FUNDS`; a chosen order that is not
+  gasless needs 0.005 SOL (`INSUFFICIENT_SOL_FOR_GAS`).
 - Geofenced like swap: `451 GEO_BLOCKED` from the US (see "Geofencing").

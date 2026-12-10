@@ -73,7 +73,11 @@ function order(params: JupiterOrderParams, overrides: Partial<JupiterOrder> = {}
 let market: FakeMarket;
 let reports: Record<string, TokenSafetyReport>;
 let orders: Record<string, Partial<JupiterOrder> | Error>;
+/** Raw balance of the taker's NVDAon ATA. */
 let ataAmount: string;
+/** Raw balance of the taker's USDC ATA; `null` when it has none. */
+let usdcAmount: string | null;
+let lamports: number;
 
 function makeDeps() {
   const coingecko = fakeCoinGecko(market);
@@ -83,22 +87,19 @@ function makeDeps() {
     if (outcome instanceof Error) throw outcome;
     return order(params, outcome);
   });
-  const getParsedTokenAccountsByOwner = vi.fn(async () => ({
-    context: { slot: 1 },
-    value: [
-      {
-        pubkey: new PublicKey(findAssociatedTokenAddress(TAKER, NVDAON, true)),
+  const getParsedTokenAccountsByOwner = vi.fn(
+    async (_owner: PublicKey, filter: { mint: PublicKey }) => {
+      const mint = filter.mint.toBase58();
+      const usdc = mint === SOLANA_USDC_MINT;
+      const amount = usdc ? usdcAmount : mint === NVDAON ? ataAmount : null;
+      const account = {
+        pubkey: new PublicKey(findAssociatedTokenAddress(TAKER, mint, !usdc)),
         account: {
           data: {
-            program: 'spl-token-2022',
+            program: usdc ? 'spl-token' : 'spl-token-2022',
             parsed: {
               type: 'account',
-              info: {
-                mint: NVDAON,
-                owner: TAKER,
-                state: 'initialized',
-                tokenAmount: { amount: ataAmount },
-              },
+              info: { mint, owner: TAKER, state: 'initialized', tokenAmount: { amount } },
             },
             space: 165,
           },
@@ -106,18 +107,20 @@ function makeDeps() {
           lamports: 0,
           owner: PublicKey.default,
         },
-      },
-    ],
-  }));
+      };
+      return { context: { slot: 1 }, value: amount === null ? [] : [account] };
+    },
+  );
+  const getBalance = vi.fn(async () => lamports);
   const getQuote = vi.fn(async (symbol: string) => eodQuote(symbol, 100));
   const deps: CommandPrepareDeps = {
     coingecko: coingecko as unknown as CommandPrepareDeps['coingecko'],
     jupiter: { getOrder, execute: vi.fn() } as unknown as JupiterClient,
-    solana: { getParsedTokenAccountsByOwner } as unknown as Connection,
+    solana: { getParsedTokenAccountsByOwner, getBalance } as unknown as Connection,
     referencePrice: { getQuote },
     now: () => PRE_MARKET_MS,
   };
-  return { deps, coingecko, getOrder, getQuote, getParsedTokenAccountsByOwner };
+  return { deps, coingecko, getOrder, getQuote, getParsedTokenAccountsByOwner, getBalance };
 }
 
 const handler = withErrorHandling(handleCommandPrepare);
@@ -153,6 +156,8 @@ beforeEach(() => {
   reports = { [NVDAX]: safeReport(NVDAX), [NVDAON]: safeReport(NVDAON) };
   orders = {};
   ataAmount = '1000000001';
+  usdcAmount = '100000000';
+  lamports = 0;
   inspectMock.mockReset();
   inspectMock.mockImplementation(async (_reader, mint) => {
     const report = reports[mint];
@@ -302,6 +307,87 @@ describe('POST /api/commands/prepare: buy', () => {
     const failed = await prepare({ commandId: BUY_ID, amount: '20', taker: TAKER });
     expect(failed.status).toBe(500);
     expect(failed.fakes.getOrder).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/commands/prepare: wallet funds', () => {
+  it.each([
+    ['no USDC account', null, '0'],
+    ['0 USDC', '0', '0'],
+    ['19.99 USDC', '19990000', '19990000'],
+  ])('returns 422 INSUFFICIENT_FUNDS for %s and never calls Jupiter', async (_l, usdc, haveRaw) => {
+    usdcAmount = usdc;
+    const { status, json, fakes } = await prepare({
+      commandId: BUY_ID,
+      amount: '20',
+      taker: TAKER,
+    });
+    expect(status).toBe(422);
+    expect(json.error).toMatchObject({
+      code: 'ORDER_NOT_BUILDABLE',
+      details: {
+        reason: 'INSUFFICIENT_FUNDS',
+        code: null,
+        mint: SOLANA_USDC_MINT,
+        needRaw: '20000000',
+        haveRaw,
+      },
+    });
+    expect(fakes.getOrder).not.toHaveBeenCalled();
+    // One balance read for the whole buy, whatever the number of candidates.
+    expect(fakes.getParsedTokenAccountsByOwner).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns 422 INSUFFICIENT_SOL_FOR_GAS when the chosen order is not gasless and SOL is short', async () => {
+    orders = {
+      [NVDAX]: { outAmount: '20000000', gasless: false, signatureFeePayer: TAKER },
+      [NVDAON]: { outAmount: '1', gasless: false, signatureFeePayer: TAKER },
+    };
+    lamports = 0;
+    const { status, json, fakes } = await prepare({
+      commandId: BUY_ID,
+      amount: '20',
+      taker: TAKER,
+    });
+    expect(status).toBe(422);
+    expect(json.error).toMatchObject({
+      code: 'ORDER_NOT_BUILDABLE',
+      details: { reason: 'INSUFFICIENT_SOL_FOR_GAS', needLamports: '5000000', haveLamports: '0' },
+    });
+    expect(json).not.toHaveProperty('data');
+    expect(fakes.getBalance).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns a gasless order to a wallet with 0 SOL without reading SOL', async () => {
+    lamports = 0;
+    const { status, json, fakes } = await prepare({
+      commandId: BUY_ID,
+      amount: '20',
+      taker: TAKER,
+    });
+    expect(status).toBe(200);
+    expect(json.data).toMatchObject({ gasless: true, transaction: 'AQAB' });
+    expect(fakes.getBalance).not.toHaveBeenCalled();
+  });
+
+  it('returns a self-paid order when the taker holds enough SOL', async () => {
+    orders = { [NVDAX]: { gasless: false, signatureFeePayer: TAKER } };
+    lamports = 10_000_000;
+    const { status, json } = await prepare({ commandId: BUY_ID, amount: '20', taker: TAKER });
+    expect(status).toBe(200);
+    expect(json.data).toMatchObject({ gasless: false });
+  });
+
+  it('returns 422 INSUFFICIENT_FUNDS for a take-profit when the ATA is empty', async () => {
+    market.wallets = { [TAKER]: { [NVDAON]: ['10.00000001', '90'] } };
+    ataAmount = '0';
+    const { status, json, fakes } = await prepare({ commandId: TAKE_PROFIT_ID, taker: TAKER });
+    expect(status).toBe(422);
+    expect(json.error).toMatchObject({
+      code: 'ORDER_NOT_BUILDABLE',
+      details: { reason: 'INSUFFICIENT_FUNDS', mint: NVDAON, haveRaw: '0' },
+    });
+    expect(fakes.getOrder).not.toHaveBeenCalled();
   });
 });
 

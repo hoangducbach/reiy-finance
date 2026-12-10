@@ -5,6 +5,7 @@ import { bff, expectApiError, freshAddress, mock, rpcCalls } from '../support/cl
 import { DUMMY_SECRETS } from '../support/env';
 import {
   EMPTY_WALLET,
+  LOW_SOL_WALLET,
   PAUSED_MINT,
   TRADER,
   TRADER_XSTOCK_RAW,
@@ -75,8 +76,62 @@ describe('POST /api/swap/quote', () => {
       taker: TRADER,
     });
     // Safety guard ran on the RWA mint first.
-    const reads = rpcCalls(await mock.requests({ since }), 'getAccountInfo');
+    const requests = await mock.requests({ since });
+    const reads = rpcCalls(requests, 'getAccountInfo');
     expect(reads.map((r) => (r.body as { params: unknown[] }).params[0])).toContain(XSTOCK_MINT);
+    // One USDC balance read; a gasless order needs no SOL read.
+    const balanceReads = rpcCalls(requests, 'getTokenAccountsByOwner');
+    expect(balanceReads).toHaveLength(1);
+    expect((balanceReads[0]!.body as { params: unknown[] }).params).toMatchObject([
+      TRADER,
+      { mint: USDC_MINT },
+      { encoding: 'jsonParsed' },
+    ]);
+    expect(rpcCalls(requests, 'getBalance')).toEqual([]);
+  });
+
+  it('buy: a wallet without USDC is 422 INSUFFICIENT_FUNDS and Jupiter is not called', async () => {
+    const since = await mock.mark();
+    const response = await quote(buy('20', { taker: EMPTY_WALLET }));
+    expectApiError(response, 422, 'ORDER_NOT_BUILDABLE');
+    expect((response.body as unknown as ApiErrorBody).error.details).toEqual({
+      reason: 'INSUFFICIENT_FUNDS',
+      code: null,
+      mint: USDC_MINT,
+      needRaw: '20000000',
+      haveRaw: '0',
+    });
+    expect(response.text).not.toContain('"transaction"');
+    expect(await orderCalls(since)).toEqual([]);
+  });
+
+  it('buy: more than the wallet holds is 422 INSUFFICIENT_FUNDS with both amounts', async () => {
+    const since = await mock.mark();
+    const response = await quote(buy('50.000001', { taker: LOW_SOL_WALLET }));
+    expectApiError(response, 422, 'ORDER_NOT_BUILDABLE');
+    expect((response.body as unknown as ApiErrorBody).error.details).toMatchObject({
+      reason: 'INSUFFICIENT_FUNDS',
+      needRaw: '50000001',
+      haveRaw: '50000000',
+    });
+    expect(await orderCalls(since)).toEqual([]);
+  });
+
+  it('buy: a self-paid order for a wallet under 0.005 SOL is 422 INSUFFICIENT_SOL_FOR_GAS', async () => {
+    const since = await mock.mark();
+    const response = await quote(buy('25', { taker: LOW_SOL_WALLET }));
+    expectApiError(response, 422, 'ORDER_NOT_BUILDABLE');
+    expect((response.body as unknown as ApiErrorBody).error.details).toEqual({
+      reason: 'INSUFFICIENT_SOL_FOR_GAS',
+      code: null,
+      needLamports: '5000000',
+      haveLamports: '1000000',
+    });
+    expect(response.text).not.toContain('"transaction"');
+    expect(await orderCalls(since)).toHaveLength(1);
+    const solReads = rpcCalls(await mock.requests({ since }), 'getBalance');
+    expect(solReads).toHaveLength(1);
+    expect((solReads[0]!.body as { params: unknown[] }).params[0]).toBe(LOW_SOL_WALLET);
   });
 
   it('buy: converts fractional USDC exactly', async () => {
@@ -143,9 +198,17 @@ describe('POST /api/swap/quote', () => {
     expect(order?.query.amount).toBe(TRADER_XSTOCK_RAW);
   });
 
-  it('sell: a wallet without the token is 400 BAD_REQUEST and Jupiter is not called', async () => {
+  it('sell: a wallet without the token is 422 INSUFFICIENT_FUNDS and Jupiter is not called', async () => {
     const since = await mock.mark();
-    expectApiError(await quote(sell('1', { taker: EMPTY_WALLET })), 400, 'BAD_REQUEST');
+    const response = await quote(sell('1', { taker: EMPTY_WALLET }));
+    expectApiError(response, 422, 'ORDER_NOT_BUILDABLE');
+    expect((response.body as unknown as ApiErrorBody).error.details).toEqual({
+      reason: 'INSUFFICIENT_FUNDS',
+      code: null,
+      mint: XSTOCK_MINT,
+      needRaw: null,
+      haveRaw: '0',
+    });
     expect(await orderCalls(since)).toEqual([]);
   });
 

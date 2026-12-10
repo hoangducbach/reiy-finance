@@ -2,7 +2,7 @@ import { UpstreamError } from '@reiy/core';
 import { findAssociatedTokenAddress } from '@reiy/solana';
 import { PublicKey } from '@solana/web3.js';
 import { describe, expect, it, vi } from 'vitest';
-import { getTokenRawBalance } from './token-balance';
+import { getLamportBalance, getTokenRawBalance } from './token-balance';
 import type { TokenBalanceReader } from './token-balance';
 
 const OWNER = new PublicKey(new Uint8Array(32).fill(1)).toBase58();
@@ -130,5 +130,27 @@ describe('getTokenRawBalance', () => {
     await expect(getTokenRawBalance(connection, OWNER, MINT, T22)).rejects.toBeInstanceOf(
       UpstreamError,
     );
+  });
+});
+
+describe('getLamportBalance', () => {
+  it('reads the confirmed SOL balance of the owner as a bigint', async () => {
+    const getBalance = vi.fn(async () => 1_234_567);
+    await expect(getLamportBalance({ getBalance }, OWNER)).resolves.toBe(1_234_567n);
+    const [owner, commitment] = getBalance.mock.calls[0] as unknown as [PublicKey, string];
+    expect(owner.toBase58()).toBe(OWNER);
+    expect(commitment).toBe('confirmed');
+  });
+
+  it('wraps an RPC failure in UpstreamError', async () => {
+    const getBalance = vi.fn(async () => {
+      throw new Error('429 Too Many Requests');
+    });
+    await expect(getLamportBalance({ getBalance }, OWNER)).rejects.toBeInstanceOf(UpstreamError);
+  });
+
+  it.each([-1, 1.5, Number.NaN, '5'])('rejects the unexpected value %j', async (value) => {
+    const getBalance = vi.fn(async () => value as number);
+    await expect(getLamportBalance({ getBalance }, OWNER)).rejects.toBeInstanceOf(UpstreamError);
   });
 });

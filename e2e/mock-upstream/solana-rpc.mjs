@@ -6,6 +6,8 @@
  * - `getAccountInfo(mint, 'confirmed')` → method `getAccountInfo`, encoding `base64`;
  * - `getParsedTokenAccountsByOwner(owner, { mint }, 'confirmed')` → method
  *   `getTokenAccountsByOwner`, encoding `jsonParsed`.
+ * - `getBalance(wallet, 'confirmed')` → method `getBalance`, from `solana.lamports` (0 for any
+ *   other address).
  * The base64 variant of `getTokenAccountsByOwner`, `getMultipleAccounts` and
  * `getTokenAccountBalance` are served too, from the same fixtures. Anything else is a JSON-RPC
  * "method not found" error.
@@ -161,6 +163,11 @@ const methods = {
         uiAmountString,
       },
     };
+  },
+
+  getBalance([address]) {
+    if (typeof address !== 'string') throw new RpcError(-32602, 'Invalid params');
+    return { context, value: solana.lamports[address] ?? 0 };
   },
 
   getHealth() {

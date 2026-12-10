@@ -25,7 +25,9 @@ import { inspectRwaMintSafety } from '@reiy/solana';
 import { z } from 'zod';
 import type { ServerDeps } from '@/server/deps';
 import {
+  assertCanPayFees,
   assertTradable,
+  assertUsdcBalance,
   buyRawAmount,
   heldRawBalance,
   orderNotBuildableError,
@@ -233,6 +235,8 @@ async function prepareBuy(
   rawAmount: bigint,
   taker: string,
 ): Promise<CommandPrepareData> {
+  // One USDC read covers every candidate: they all spend the same amount.
+  await assertUsdcBalance(deps, taker, rawAmount);
   // Same USDC amount for every candidate, in parallel. No slippageBps, referral or router
   // exclusion: this is the in-app path, executed through POST /api/swap/execute.
   const outcomes = await Promise.all(
@@ -307,8 +311,11 @@ async function prepareBuy(
     }
   }
 
+  const quote = swapQuoteData(chosen.order, taker, chosen.safety);
+  await assertCanPayFees(deps, chosen.order, taker);
+
   return {
-    ...swapQuoteData(chosen.order, taker, chosen.safety),
+    ...quote,
     commandId: parsed.id,
     chosen: {
       ...tokenInfo(chosen.token),
@@ -351,6 +358,7 @@ async function prepareSell(
     taker,
   });
   const data = swapQuoteData(order, taker, safety);
+  await assertCanPayFees(deps, order, taker);
   // Displayed shares of the raw amount sold, with the token's decimals and active multiplier.
   const { shares } = chooseBestQuote([
     {
@@ -380,6 +388,10 @@ async function prepareSell(
  * - Buy: quotes the command's token and the best other display-eligible token of the asset for
  *   the same USDC amount and returns the order of the one that gives the most shares.
  * - Sell (`take_profit`): sells half of the taker's position.
+ * - Wallet checks, so the wallet is never asked to sign what it cannot pay for: a buy reads the
+ *   USDC balance once before any quote, a sell needs a non-empty account (both
+ *   `422 INSUFFICIENT_FUNDS`), and a chosen order that is not gasless needs
+ *   `MIN_SOL_FOR_FEES_LAMPORTS` (`422 INSUFFICIENT_SOL_FOR_GAS`).
  */
 export async function handleCommandPrepare(
   request: Request,

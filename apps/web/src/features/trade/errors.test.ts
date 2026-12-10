@@ -100,7 +100,7 @@ describe('describeTradeError', () => {
         bff(422, 'ORDER_NOT_BUILDABLE', { reason: 'INSUFFICIENT_SOL_FOR_GAS' }),
         buy,
       ).message,
-    ).toContain('Try $10 or more');
+    ).toBe('Add about 0.01 SOL for fees, or buy $10 or more to go gas-free.');
     expect(
       describeTradeError(bff(422, 'ORDER_NOT_BUILDABLE', { reason: 'MISSING_TOKEN_ACCOUNT' }), buy)
         .message,
@@ -108,6 +108,69 @@ describe('describeTradeError', () => {
     expect(describeTradeError(bff(422, 'ORDER_NOT_BUILDABLE'), buy).title).toBe(
       'This trade cannot be built',
     );
+  });
+
+  it('names both USDC amounts when the wallet holds too little for a buy', () => {
+    const details = {
+      reason: 'INSUFFICIENT_FUNDS',
+      code: null,
+      mint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+      needRaw: '20000000',
+      haveRaw: '0',
+    };
+    expect(describeTradeError(bff(422, 'ORDER_NOT_BUILDABLE', details), buy)).toMatchObject({
+      title: 'Not enough USDC',
+      message: 'Add USDC to your wallet. You have 0 USDC; this order needs 20 USDC.',
+      action: 'retry',
+    });
+    expect(
+      describeTradeError(bff(422, 'ORDER_NOT_BUILDABLE', { ...details, haveRaw: '12345678' }), buy),
+    ).toMatchObject({
+      message: 'Add USDC to your wallet. You have 12.34 USDC; this order needs 20 USDC.',
+      action: 'edit-amount',
+    });
+    // Malformed amounts fall back to the plain sentence.
+    expect(
+      describeTradeError(
+        bff(422, 'ORDER_NOT_BUILDABLE', { ...details, needRaw: '1e6', haveRaw: -1 }),
+        buy,
+      ).message,
+    ).toBe('Add USDC to your wallet, or try a smaller amount.');
+  });
+
+  it('says a sale has nothing to sell when the balance is zero', () => {
+    expect(
+      describeTradeError(
+        bff(422, 'ORDER_NOT_BUILDABLE', {
+          reason: 'INSUFFICIENT_FUNDS',
+          needRaw: null,
+          haveRaw: '0',
+        }),
+        sell,
+      ),
+    ).toMatchObject({
+      title: 'Not enough SPYX',
+      message: 'Your wallet holds no SPYX to sell.',
+      action: 'none',
+    });
+  });
+
+  it('asks for SOL in plain words when the wallet cannot pay its own fees', () => {
+    const details = {
+      reason: 'INSUFFICIENT_SOL_FOR_GAS',
+      needLamports: '5000000',
+      haveLamports: '0',
+    };
+    expect(describeTradeError(bff(422, 'ORDER_NOT_BUILDABLE', details), buy)).toMatchObject({
+      title: 'Not enough SOL for fees',
+      message: 'Add about 0.01 SOL for fees, or buy $10 or more to go gas-free.',
+      action: 'edit-amount',
+    });
+    expect(describeTradeError(bff(422, 'ORDER_NOT_BUILDABLE', details), sell)).toMatchObject({
+      title: 'Not enough SOL for fees',
+      message: 'Add about 0.01 SOL to your wallet for fees.',
+      action: 'none',
+    });
   });
 
   it('says plainly when the region is blocked', () => {

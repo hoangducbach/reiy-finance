@@ -145,6 +145,28 @@ function handleOrder(searchParams) {
     };
   }
 
+  // The low-SOL wallet gets an order it pays fees for itself, although it holds only 0.001 SOL:
+  // the BFF must answer INSUFFICIENT_SOL_FOR_GAS instead of handing it to the wallet.
+  if (taker === solana.wallets.lowSol) {
+    return {
+      status: 200,
+      body: {
+        ...common,
+        transaction: solana.lowSolSwapTransactionBase64,
+        transactionVersion: 0,
+        lastValidBlockHeight: '312345678',
+        gasless: false,
+        signatureFeePayer: taker,
+        signatureFeeLamports: 5000,
+        prioritizationFeePayer: taker,
+        prioritizationFeeLamports: 10_000,
+        rentFeePayer: taker,
+        rentFeeLamports: 2_039_280,
+        referralAccount: null,
+      },
+    };
+  }
+
   // Below the gasless minimum for a USDC-only taker: quoted, but no transaction.
   if (taker !== null && inputMint === USDC_MINT && rawAmount < GASLESS_MINIMUM_RAW) {
     return {
