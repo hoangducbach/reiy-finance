@@ -119,11 +119,11 @@ sequenceDiagram
   participant API as BFF
   participant RPC as Solana RPC
   participant J as Jupiter Swap API v2
-  U->>B: Pick "Buy $20"
-  B->>API: POST /api/commands/prepare {commandId, amount, taker}
+  U->>B: Pick Buy 20 USDC
+  B->>API: POST /api/commands/prepare (commandId, amount, taker)
   API->>API: Geofence (451 for US), re-check the rule on fresh data
   API->>RPC: Read every mint of the asset (Token2022SafetyGuard)
-  alt Paused or in the ±15 min multiplier window
+  alt Paused, or a multiplier change within 15 minutes
     API-->>B: 409 COMMAND_STALE (TOKEN_BLOCKED)
   end
   API->>RPC: USDC balance of the taker
@@ -139,10 +139,10 @@ sequenceDiagram
   API-->>B: unsigned transaction + chosen token + reason
   B->>U: Review screen
   U->>B: Sign in wallet (sign only, never send)
-  B->>API: POST /api/swap/execute {signedTransaction, requestId}
+  B->>API: POST /api/swap/execute (signedTransaction, requestId)
   API->>J: POST /execute (Jupiter lands it, gasless when eligible)
   API->>API: Invalidate the taker's balance and PnL cache
-  API-->>B: Success + signature (Solscan link)
+  API-->>B: Success + signature and Solscan link
 ```
 
 ### 3. Token-2022 safety guard
@@ -150,11 +150,11 @@ sequenceDiagram
 ```mermaid
 flowchart TD
   A[Mint address] --> B[Read mint account<br/>getMultipleAccountsInfo]
-  B --> C{Token-2022?}
+  B --> C{"Token-2022?"}
   C -- no --> OK[Tradable]
-  C -- yes --> D{Pausable: paused?}
+  C -- yes --> D{"Pausable: paused?"}
   D -- yes --> X1[Blocked: MINT_PAUSED_BY_ISSUER]
-  D -- no --> E{Scaled UI Amount:<br/>multiplier change within ±15 min?}
+  D -- no --> E{"Scaled UI Amount:<br/>multiplier change<br/>within 15 minutes?"}
   E -- yes --> X2[Blocked: MULTIPLIER_TRANSITION_WINDOW]
   E -- no --> F[Tradable, with disclosures:<br/>permanent delegate, transfer hook,<br/>active multiplier]
 ```
