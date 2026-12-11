@@ -16,6 +16,7 @@ describe('shared stock page /rwa/{assetId}', () => {
     expect(response.status, response.text).toBe(200);
     expect(metaContent(response.text, 'og:title')).toBe('Buy NVIDIA on Solana');
     expect(metaContent(response.text, 'twitter:card')).toBe('summary_large_image');
+    expect(metaContent(response.text, 'og:site_name')).toBe('Reiy Finance');
     const image = metaContent(response.text, 'og:image');
     expect(image).toContain(`/rwa/${RWA.xstock}/opengraph-image`);
   });

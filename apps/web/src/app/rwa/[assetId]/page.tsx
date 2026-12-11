@@ -38,7 +38,8 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
   return {
     title,
     description,
-    openGraph: { title, description },
+    // A page's openGraph replaces the layout's whole object, so the site fields are repeated.
+    openGraph: { type: 'website', siteName: 'Reiy Finance', title, description },
     twitter: { card: 'summary_large_image', title, description },
   };
 }
