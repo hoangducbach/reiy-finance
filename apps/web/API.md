@@ -164,6 +164,7 @@ the MVP, so the Ondo USDC-only rule always holds.
   | `INSUFFICIENT_SOL_FOR_GAS`       | BFF check: self-paid order under 0.005 SOL; or Jupiter's `errorCode`    | `needLamports`, `haveLamports` (BFF check only) |
   | `BELOW_GASLESS_MINIMUM`          | Jupiter: under the gasless minimum (about $10)                          |                                                 |
   | `MISSING_TOKEN_ACCOUNT`          | Jupiter: no token account for the input token                           |                                                 |
+  | `NO_QUOTE`                       | Jupiter `/order` answered HTTP 400: no router or market maker quoted    |                                                 |
   | `QUOTE_NOT_BUILDABLE`, `UNKNOWN` | Jupiter: anything else                                                  |                                                 |
 
   `code` is Jupiter's `errorCode`, or `null` for the BFF's own checks. Amounts are raw integer

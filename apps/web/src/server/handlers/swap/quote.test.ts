@@ -1,6 +1,6 @@
 import { SOLANA_USDC_MINT } from '@reiy/core';
 import type { TokenSafetyReport } from '@reiy/core';
-import { JupiterHttpError } from '@reiy/jupiter';
+import { JupiterHttpError, JupiterNoQuoteError } from '@reiy/jupiter';
 import type { JupiterClient, JupiterOrder, JupiterOrderParams } from '@reiy/jupiter';
 import { findAssociatedTokenAddress, inspectRwaMintSafety } from '@reiy/solana';
 import type * as SolanaModule from '@reiy/solana';
@@ -513,6 +513,16 @@ describe('POST /api/swap/quote: Jupiter order', () => {
     expect(status).toBe(422);
     expect(json.error?.code).toBe('ORDER_NOT_BUILDABLE');
     expect(json.error?.details).toStrictEqual({ reason: 'BELOW_GASLESS_MINIMUM', code: 3 });
+  });
+
+  it('returns 422 NO_QUOTE, not 502, when Jupiter answers 400 because nothing quoted', async () => {
+    fakes.getOrder.mockRejectedValueOnce(
+      new JupiterNoQuoteError('GET /order failed with HTTP 400: No market maker quoted this swap'),
+    );
+    const { status, json } = await quote(buyBody());
+    expect(status).toBe(422);
+    expect(json.error?.code).toBe('ORDER_NOT_BUILDABLE');
+    expect(json.error?.details).toStrictEqual({ reason: 'NO_QUOTE', code: null });
   });
 
   it('defaults the 422 reason to UNKNOWN when the order carries no error', async () => {

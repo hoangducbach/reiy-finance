@@ -2,6 +2,7 @@ export {
   JUPITER_SERVICE,
   JUPITER_SWAP_V2_BASE_URL,
   JupiterHttpError,
+  JupiterNoQuoteError,
   buildOrderUrl,
   createJupiterClient,
   isGaslessOrder,

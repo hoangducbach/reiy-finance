@@ -1,7 +1,7 @@
 import type { RwaDetail } from '@reiy/coingecko';
 import { SOLANA_USDC_MINT, UpstreamError } from '@reiy/core';
 import type { TokenSafetyReport } from '@reiy/core';
-import { JupiterHttpError } from '@reiy/jupiter';
+import { JupiterHttpError, JupiterNoQuoteError } from '@reiy/jupiter';
 import type { JupiterOrder } from '@reiy/jupiter';
 import { inspectRwaMintSafety } from '@reiy/solana';
 import type * as SolanaModule from '@reiy/solana';
@@ -563,6 +563,16 @@ describe('POST /api/actions/rwa/{assetId}', () => {
     const response = await POST(postRequest(), { assetId: ASSET_ID }, deps);
     await expectActionError(response, 403, 'Trading is paused by the issuer of this token.');
     expect(getOrder).not.toHaveBeenCalled();
+  });
+
+  it('returns 422, not 502, when Jupiter answers 400 because nothing quoted', async () => {
+    const { deps, getOrder } = makeDeps();
+    getOrder.mockRejectedValue(new JupiterNoQuoteError('GET /order failed with HTTP 400'));
+    await expectActionError(
+      await POST(postRequest(), { assetId: ASSET_ID }, deps),
+      422,
+      'No market maker or route quoted this swap right now. Try again later.',
+    );
   });
 
   it('returns 422 with Jupiter’s reason when no transaction was built', async () => {

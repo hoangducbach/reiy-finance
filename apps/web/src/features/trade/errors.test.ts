@@ -105,6 +105,9 @@ describe('describeTradeError', () => {
       describeTradeError(bff(422, 'ORDER_NOT_BUILDABLE', { reason: 'MISSING_TOKEN_ACCOUNT' }), buy)
         .message,
     ).toContain('Add USDC to your wallet');
+    expect(
+      describeTradeError(bff(422, 'ORDER_NOT_BUILDABLE', { reason: 'NO_QUOTE' }), buy).title,
+    ).toBe('No one is quoting this right now');
     expect(describeTradeError(bff(422, 'ORDER_NOT_BUILDABLE'), buy).title).toBe(
       'This trade cannot be built',
     );

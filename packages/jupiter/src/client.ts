@@ -42,6 +42,17 @@ export class JupiterHttpError extends UpstreamError {
   }
 }
 
+/**
+ * `GET /order` answered HTTP 400: no router or market maker quoted the pair (for example "No market
+ * maker quoted this Ondo swap" outside Ondo's hours). Params are validated before the call, so a
+ * 400 means no quote, not a bad request from Reiy.
+ */
+export class JupiterNoQuoteError extends JupiterHttpError {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(400, message, null, null, options);
+  }
+}
+
 function normalizeBaseUrl(baseUrl: string): string {
   let url: URL;
   try {
@@ -273,6 +284,11 @@ export function createJupiterClient(options: JupiterClientOptions): JupiterClien
       validateOrderParams(params);
       const body = await request('GET /order', buildOrderUrl(baseUrl, params, referral), {
         method: 'GET',
+      }).catch((error: unknown) => {
+        if (error instanceof JupiterHttpError && error.status === 400) {
+          throw new JupiterNoQuoteError(error.message, { cause: error });
+        }
+        throw error;
       });
       const order = parseOrderResponse(body);
       if (!order) {

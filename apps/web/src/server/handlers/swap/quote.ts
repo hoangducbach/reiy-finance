@@ -7,6 +7,7 @@ import {
 } from '@reiy/core';
 import type { Issuer, TokenSafetyReport, TradeBlockReason } from '@reiy/core';
 import { isGaslessOrder } from '@reiy/jupiter';
+import { JupiterNoQuoteError } from '@reiy/jupiter';
 import type { JupiterOrder, JupiterOrderErrorReason } from '@reiy/jupiter';
 import { inspectRwaMintSafety } from '@reiy/solana';
 import { z } from 'zod';
@@ -67,6 +68,7 @@ const ORDER_ERROR_MESSAGES: Record<JupiterOrderErrorReason, string> = {
   BELOW_GASLESS_MINIMUM: 'The amount is below the minimum for a gasless swap',
   MISSING_TOKEN_ACCOUNT: 'The wallet has no token account for the input token',
   QUOTE_NOT_BUILDABLE: 'No transaction could be built for this quote',
+  NO_QUOTE: 'No market maker or route quoted this swap right now',
   UNKNOWN: 'No transaction could be built for this quote',
 };
 
@@ -201,12 +203,23 @@ export async function requestSwapOrder(
 
   // No slippageBps (nor any other optional param): it would switch Jupiter to manual mode and
   // turn off automatic slippage and gasless (spec §4.2).
-  return deps.jupiter.getOrder({
-    inputMint: params.inputMint,
-    outputMint: params.outputMint,
-    rawAmount: params.rawAmount,
-    taker: params.takerAddress,
-  });
+  return deps.jupiter
+    .getOrder({
+      inputMint: params.inputMint,
+      outputMint: params.outputMint,
+      rawAmount: params.rawAmount,
+      taker: params.takerAddress,
+    })
+    .catch((error: unknown) => {
+      // Nothing quoted is a market state the user can act on (try later), not a 502.
+      if (error instanceof JupiterNoQuoteError) {
+        throw new ApiError(422, 'ORDER_NOT_BUILDABLE', ORDER_ERROR_MESSAGES.NO_QUOTE, {
+          reason: 'NO_QUOTE' satisfies JupiterOrderErrorReason,
+          code: null,
+        });
+      }
+      throw error;
+    });
 }
 
 /** `422 ORDER_NOT_BUILDABLE` for an order Jupiter quoted without a transaction. */

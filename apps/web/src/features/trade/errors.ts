@@ -275,6 +275,12 @@ function notBuildable(
             message: `This wallet has no ${symbol} account to sell from.`,
             action: 'none',
           };
+    case 'NO_QUOTE':
+      return {
+        title: 'No one is quoting this right now',
+        message: `No market maker or route offered a price for ${symbol}. Try again in a few minutes.`,
+        action: 'retry',
+      };
     default:
       return {
         title: 'This trade cannot be built',

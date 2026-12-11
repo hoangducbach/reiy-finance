@@ -7,7 +7,7 @@ import {
   enforceIssuerPairConstraints,
 } from '@reiy/core';
 import type { TokenSafetyReport, TradeBlockReason } from '@reiy/core';
-import { JupiterHttpError } from '@reiy/jupiter';
+import { JupiterHttpError, JupiterNoQuoteError } from '@reiy/jupiter';
 import type {
   JupiterClient,
   JupiterOrder,
@@ -72,6 +72,7 @@ const ORDER_ERROR_MESSAGES: Readonly<Record<JupiterOrderErrorReason, string | nu
     'This amount is below the gasless minimum. Increase the amount or add SOL for network fees.',
   MISSING_TOKEN_ACCOUNT: 'This wallet is missing a token account the swap needs.',
   QUOTE_NOT_BUILDABLE: null,
+  NO_QUOTE: 'No market maker or route quoted this swap right now. Try again later.',
   UNKNOWN: null,
 };
 
@@ -284,13 +285,20 @@ export async function postRwaAction(
   });
 
   // No slippageBps: Jupiter picks slippage automatically. No JupiterZ: see BLINK_EXCLUDED_ROUTERS.
-  const order = await deps.jupiter.getOrder({
-    inputMint: swap.inputMint,
-    outputMint: swap.outputMint,
-    rawAmount: swap.rawAmount,
-    taker: swap.takerAddress,
-    excludeRouters: BLINK_EXCLUDED_ROUTERS,
-  });
+  const order = await deps.jupiter
+    .getOrder({
+      inputMint: swap.inputMint,
+      outputMint: swap.outputMint,
+      rawAmount: swap.rawAmount,
+      taker: swap.takerAddress,
+      excludeRouters: BLINK_EXCLUDED_ROUTERS,
+    })
+    .catch((error: unknown) => {
+      if (error instanceof JupiterNoQuoteError) {
+        throw new ApiError(422, 'ORDER_NOT_BUILDABLE', ORDER_ERROR_MESSAGES.NO_QUOTE as string);
+      }
+      throw error;
+    });
   if (order.transaction === null) {
     throw new ApiError(422, 'ORDER_NOT_BUILDABLE', orderErrorMessage(order));
   }

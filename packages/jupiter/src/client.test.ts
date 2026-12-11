@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { UpstreamError } from '@reiy/core';
 import {
   JupiterHttpError,
+  JupiterNoQuoteError,
   buildOrderUrl,
   createJupiterClient,
   isGaslessOrder,
@@ -328,6 +329,22 @@ describe('getOrder', () => {
     expect(error).toMatchObject({ service: 'jupiter', status: 400 });
     expect((error as Error).message).toContain('GET /order failed with HTTP 400');
     expect((error as Error).message).not.toContain(API_KEY);
+  });
+
+  it('maps an HTTP 400 order to JupiterNoQuoteError (no router or market maker quoted)', async () => {
+    const { client } = setup(
+      jsonResponse({ requestId: 'r', error: 'No market maker quoted this Ondo swap' }, 400),
+    );
+    const error = await client.getOrder(ORDER_PARAMS).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(JupiterNoQuoteError);
+    expect((error as Error).message).toContain('No market maker quoted this Ondo swap');
+  });
+
+  it('keeps other HTTP errors as plain JupiterHttpError', async () => {
+    const { client } = setup(jsonResponse({ error: 'internal' }, 500));
+    const error = await client.getOrder(ORDER_PARAMS).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(JupiterHttpError);
+    expect(error).not.toBeInstanceOf(JupiterNoQuoteError);
   });
 
   it('maps network failures to UpstreamError with a null status', async () => {

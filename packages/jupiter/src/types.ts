@@ -58,6 +58,8 @@ export type JupiterOrderErrorReason =
   | 'BELOW_GASLESS_MINIMUM'
   | 'MISSING_TOKEN_ACCOUNT'
   | 'QUOTE_NOT_BUILDABLE'
+  /** BFF-assigned: `/order` answered HTTP 400 because no router or market maker quoted. */
+  | 'NO_QUOTE'
   | 'UNKNOWN';
 
 export interface JupiterOrderError {
