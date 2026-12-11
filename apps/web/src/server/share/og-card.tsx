@@ -52,7 +52,9 @@ export function ogCard({
         <div style={{ fontSize: 72, lineHeight: 1.05, letterSpacing: -2, maxWidth: 680 }}>
           {headline}
         </div>
-        <div style={{ fontSize: 30, color: 'rgba(255,255,255,0.6)' }}>{footnote}</div>
+        <div style={{ fontSize: 30, maxWidth: 680, color: 'rgba(255,255,255,0.6)' }}>
+          {footnote}
+        </div>
       </div>
     </div>,
     OG_SIZE,
