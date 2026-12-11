@@ -162,6 +162,24 @@ describe('CommandFeed', () => {
     expect(screen.getByText('Connecting…')).toBeTruthy();
   });
 
+  it('offers sharing for listed tokens but not for the devnet demo token', () => {
+    const demo = makeCommand({
+      id: 'demo',
+      assetId: 'reiy-demo',
+      title: 'Buy Reiy Demo Stock 1.0% below the NYSE close',
+      token: {
+        mint: 'DEMo111111111111111111111111111111111111111',
+        symbol: 'DEMO',
+        issuerId: 'reiy-demo',
+      },
+    });
+    renderFeed();
+    emit('snapshot', { commands: [buy, demo] });
+
+    expect(screen.getByRole('button', { name: 'Share SPYX' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Share DEMO' })).toBeNull();
+  });
+
   it('renders the commands of the snapshot in server order', () => {
     renderFeed();
     emit('snapshot', { commands: [alert, buy], attribution: 'Powered by CoinGecko API' });

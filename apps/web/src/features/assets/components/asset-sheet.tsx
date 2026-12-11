@@ -24,8 +24,9 @@ import { useMediaQuery } from '@/hooks/use-media-query';
 import { isBffError } from '@/lib/api';
 import { formatUsd } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { ShareMenu } from '@/features/share/components/share-menu';
 import type { AssetSolanaToken, TokenQuote } from '../api';
-import { useAssetDetail, useLiveTokenQuotes, useTokenSafety } from '../hooks';
+import { DEMO_ISSUER_ID, useAssetDetail, useLiveTokenQuotes, useTokenSafety } from '../hooks';
 import { buildTokenOptions, type TokenOption } from '../token-options';
 import { AssetTokenLogo } from './asset-token-logo';
 import { SafetySummary } from './safety-summary';
@@ -159,9 +160,15 @@ function AssetSheetBody({
             size="lg"
             className="shadow-lg shadow-black"
           />
-          <SheetTitle className="min-w-0 text-3xl font-light tracking-[-0.02em] text-balance">
+          <SheetTitle className="min-w-0 flex-1 text-3xl font-light tracking-[-0.02em] text-balance">
             {name}
           </SheetTitle>
+          {selected && selected.issuerId !== DEMO_ISSUER_ID ? (
+            <ShareMenu
+              target={{ assetId, mint: selected.mint, assetName: name, symbol: selected.symbol }}
+              className="shrink-0"
+            />
+          ) : null}
         </div>
         <SheetDescription className="font-mono text-xs tabular-nums">
           {referenceCloseUsd !== null && closeDate

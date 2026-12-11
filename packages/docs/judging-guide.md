@@ -30,12 +30,13 @@ https://reiy.finance. Machine-readable summary: https://reiy.finance/llms.txt.
 | Real-time data is pushed (SSE), never polled by the client  | `apps/web/src/server/streams/*`, `apps/web/src/server/commands/hub.ts`                                                   | `streams/*.test.ts`, `hub.test.ts`                                   |
 | RPC rate limits never cause unbounded retries               | `packages/solana/src/inspect.ts` (learned batch size), `apps/web/src/server/streams/safety.ts` (`guardSubscribeRetries`) | `inspect.test.ts`, `safety.test.ts`                                  |
 | Blinks only for mints of the listed CoinGecko RWA asset     | `apps/web/src/server/handlers/actions/rwa.ts`                                                                            | `rwa.test.ts`, `e2e/tests/actions.e2e.test.ts`                       |
+| Shared links unfurl into a Blink and carry a per-stock card | `apps/web/src/features/share/*`, `apps/web/src/app/rwa/[assetId]/*`, `apps/web/src/server/share/*`                       | `links.test.ts`, `asset.test.ts`, `e2e/tests/share.e2e.test.ts`      |
 | US geofence on trade routes (`451`)                         | `apps/web/src/server/geofence/geofence.ts`, `apps/web/src/middleware.ts`                                                 | `geofence.test.ts`, e2e                                              |
 | API keys never reach the browser, logs or error bodies      | `apps/web/src/server/http.ts`, `packages/config`                                                                         | `http.test.ts`, `e2e/tests/security.e2e.test.ts`                     |
 | CoinGecko attribution on every `/onchain/*` response        | BFF handlers (`attribution` field), `apps/web/src/components/coingecko-attribution.tsx`                                  | handler tests, e2e                                                   |
 
-Test files sit next to the code they test. Run everything with `npm run check` (1,655 tests) and
-`npm run test:e2e` (181 tests against mocked upstreams in Docker).
+Test files sit next to the code they test. Run everything with `npm run check` (1,663 tests) and
+`npm run test:e2e` (185 tests against mocked upstreams in Docker).
 
 ## Live checks
 
@@ -48,6 +49,7 @@ These read-only routes answer without a wallet. Trade routes answer `451` from t
 | `GET https://reiy.finance/api/stream/commands`          | SSE: `snapshot`, then `upsert` and `remove` events               |
 | `GET https://reiy.finance/api/reference-price/NVDA`     | The NYSE close used as reference, with its date and source       |
 | `GET https://reiy.finance/api/rwa/tokens/{mint}/safety` | The decoded Token-2022 safety report of one mint                 |
+| `GET https://reiy.finance/rwa/nvidia`                   | A shared stock page: per-stock title and social card             |
 | `GET https://reiy.finance/actions.json`                 | Solana Actions rules for Blinks                                  |
 
 Example mint: NVDAx `Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh`.

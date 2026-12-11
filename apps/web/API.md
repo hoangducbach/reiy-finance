@@ -225,7 +225,8 @@ Actions announce `X-Action-Version: 2.2.1` (spec) and `X-Blockchain-Ids` for Sol
   - Otherwise (Jupiter's automatic gasless for a taker with less than 0.01 SOL adds its sponsor as
     fee payer and co-signer) the answer is `200`
     `{ type: "external-link", externalLink, message: "This order is gas-free and must be completed in Reiy." }`
-    with `externalLink = {origin}/?buy={assetId}&mint={MINT}&amount={USDC}` (amount normalized,
+    with `externalLink = {origin}/app?asset={assetId}&mint={MINT}&amount={USDC}`, the Command Deck with
+    that token's asset sheet open (amount normalized,
     for example `25.50` → `25.5`). `external-link` is an Actions v2.3 response type.
   - A transaction that does not decode is `502` (`jupiter request failed`).
   - `400`: bad amount (must be `> 0`, `<= 10000`, at most 6 decimals, no sign or exponent), bad
@@ -235,6 +236,15 @@ Actions announce `X-Action-Version: 2.2.1` (spec) and `X-Blockchain-Ids` for Sol
   - `429`/`502`: upstream failure.
 - Actions responses use the Actions error shape `{ "message": string }` instead of the BFF error
   body, carry `Cache-Control: no-store` and always carry the Actions CORS headers (including on 451).
+
+### Share page `/rwa/{assetId}?mint={MINT}`
+
+The website URL users share (Share on X, Telegram, Copy link). `actions.json` maps `/rwa/*` to
+`/api/actions/rwa/*`, so Blink clients unfurl it into the buy Blink. Other clients read the page's
+metadata: `og:title` "Buy {asset name} on Solana", a description with the token symbol, and a
+per-stock card at `/rwa/{assetId}/opengraph-image` (1200×630 PNG). People who open it are sent to
+`/app?asset={assetId}&mint={MINT}`. A mint that is not a token of the asset is dropped; a malformed
+asset id is `404`. The page is not geofenced: it builds no transaction.
 
 ## Geofencing
 

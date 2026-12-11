@@ -23,6 +23,8 @@ import {
   formatUsdAmount,
 } from '@/features/market/format';
 import { AssetTokenLogo } from '@/features/assets/components/asset-token-logo';
+import { DEMO_ISSUER_ID } from '@/features/assets/hooks';
+import { ShareMenu } from '@/features/share/components/share-menu';
 import { formatUsd } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { SignalTags } from './signal-tags';
@@ -204,19 +206,33 @@ export const CommandCard = memo(function CommandCard({
               ) : null}
             </p>
 
-            <Button
-              variant={command.action.kind === 'buy' ? 'default' : 'outline'}
-              onClick={() => onAction(command)}
-              aria-label={`${label} — ${token.symbol}`}
-              className={cn(
-                'relative h-11 min-w-11 cursor-pointer self-start px-5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:self-auto',
-                command.action.kind === 'buy'
-                  ? 'shadow-lg shadow-foreground/10'
-                  : 'bg-background/60 backdrop-blur-sm',
-              )}
-            >
-              {label}
-            </Button>
+            <div className="flex items-center gap-2 self-start md:self-auto">
+              {/* The devnet demo token has no Blink; every listed token does. */}
+              {token.issuerId !== DEMO_ISSUER_ID ? (
+                <ShareMenu
+                  target={{
+                    assetId: command.assetId,
+                    mint: token.mint,
+                    assetName: command.assetName,
+                    symbol: token.symbol,
+                  }}
+                  commandTitle={command.title}
+                />
+              ) : null}
+              <Button
+                variant={command.action.kind === 'buy' ? 'default' : 'outline'}
+                onClick={() => onAction(command)}
+                aria-label={`${label} — ${token.symbol}`}
+                className={cn(
+                  'relative h-11 min-w-11 cursor-pointer px-5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                  command.action.kind === 'buy'
+                    ? 'shadow-lg shadow-foreground/10'
+                    : 'bg-background/60 backdrop-blur-sm',
+                )}
+              >
+                {label}
+              </Button>
+            </div>
           </div>
         </div>
       </MagicCard>

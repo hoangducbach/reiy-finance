@@ -63,7 +63,7 @@ Reiy answers all three on one screen:
 | Best token        | Quotes the top two tokens of the stock for the same USDC amount and picks the one with the most shares |
 | Token-2022 safety | Decodes the mint before every quote, prepare and Blink; blocks paused mints and multiplier changes     |
 | Gasless trades    | Jupiter Swap API v2 `/order` and `/execute`; a USDC-only wallet can trade about $10 or more            |
-| Blinks            | Solana Actions for listed stocks, with $25, $100 and $500 buttons                                      |
+| Share and Blinks  | Share any listed stock to X or Telegram; the link unfurls into a buy Blink with $25, $100 and $500     |
 | Command Deck      | Commands view, a Markets table of 20 assets and a 3D Globe of stocks at their headquarters             |
 
 Commands come from fixed, deterministic rules over measured data. There is no AI in the
@@ -274,9 +274,9 @@ All variables are documented in [`.env.example`](.env.example).
 
 | Command            | What it runs                                                                | Result (11 Dec 2026)   |
 | ------------------ | --------------------------------------------------------------------------- | ---------------------- |
-| `npm run check`    | ESLint, Prettier, `tsc` for every workspace, Vitest                         | 115 files, 1,655 tests |
-| `npm test`         | Vitest only: unit and component tests with fakes, no network                | 1,655 tests            |
-| `npm run test:e2e` | Production Docker image against mocked CoinGecko, Jupiter, Marketstack, RPC | 11 files, 181 tests    |
+| `npm run check`    | ESLint, Prettier, `tsc` for every workspace, Vitest                         | 116 files, 1,663 tests |
+| `npm test`         | Vitest only: unit and component tests with fakes, no network                | 1,663 tests            |
+| `npm run test:e2e` | Production Docker image against mocked CoinGecko, Jupiter, Marketstack, RPC | 12 files, 185 tests    |
 
 Behind a TLS-intercepting proxy, pass its CA to the Docker build:
 `E2E_EXTRA_CA_CERTS=/path/to/ca.pem npm run test:e2e`. Clean up with `npm run test:e2e:down`.

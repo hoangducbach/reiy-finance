@@ -33,6 +33,7 @@ Facts an agent can rely on:
 - [Command stream](https://reiy.finance/api/stream/commands): SSE events snapshot, upsert, remove
 - [Reference close for NVDA](https://reiy.finance/api/reference-price/NVDA): close, date, source
 - [Safety of NVDAx](https://reiy.finance/api/rwa/tokens/Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh/safety): decoded Token-2022 report
+- [Shared stock page](https://reiy.finance/rwa/nvidia?mint=Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh): what Share on X or Telegram posts; Blink clients unfurl it into a buy Blink
 - [Solana Actions rules](https://reiy.finance/actions.json): Blink routing
 
 ## Docs
