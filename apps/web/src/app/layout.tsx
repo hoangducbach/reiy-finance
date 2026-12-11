@@ -15,13 +15,12 @@ const geistMono = Geist_Mono({
   subsets: ['latin'],
 });
 
-const title = 'Reiy — Buy US stocks on Solana';
+const title = 'Reiy Finance: US stocks on Solana';
 const description =
-  'Trade tokenized US stocks (xStocks, Ondo) on Solana: live prices, Token-2022 safety checks ' +
-  'before every trade and gasless swaps from USDC.';
+  'Clear buy and sell commands for tokenized US stocks. Safety-checked before you sign, gasless from USDC.';
 
 export const metadata: Metadata = {
-  title,
+  title: { default: title, template: '%s · Reiy Finance' },
   description,
   applicationName: 'Reiy Finance',
   openGraph: {
@@ -30,7 +29,7 @@ export const metadata: Metadata = {
     title,
     description,
   },
-  twitter: { card: 'summary', title, description },
+  twitter: { card: 'summary_large_image', title, description },
 };
 
 export const viewport: Viewport = {

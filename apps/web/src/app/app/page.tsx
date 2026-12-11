@@ -4,7 +4,7 @@ import { CommandDeck } from '@/features/deck/components/command-deck';
 import { DeckFallback } from './deck-fallback';
 
 export const metadata: Metadata = {
-  title: 'Command Deck — Reiy',
+  title: 'Command Deck',
   description:
     'What to do with tokenized US stocks on Solana right now: live commands, markets and your wallet.',
 };
