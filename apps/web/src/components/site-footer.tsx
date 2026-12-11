@@ -45,13 +45,13 @@ export function SiteFooter() {
       <div className="mx-auto grid w-full max-w-5xl gap-10 px-5 pt-14 pb-10 md:grid-cols-[1.4fr_1fr_1fr] md:gap-8 md:px-8">
         <div className="flex flex-col gap-4">
           <Link href="/" className={cn('flex w-fit items-center gap-3', FOCUS)}>
-            {/* The mark on its own black tile, bordered so it reads on the dark footer. */}
+            {/* Inverse tile: the light-theme logo (white tile) stands out on the dark footer. */}
             <Image
-              src="/brands/dark/logo.svg"
+              src="/brands/light/logo.svg"
               alt=""
               width={40}
               height={40}
-              className="size-10 rounded-lg border border-border"
+              className="size-10 rounded-lg"
               unoptimized
             />
             <span className="text-base font-medium tracking-[-0.01em] text-foreground">
