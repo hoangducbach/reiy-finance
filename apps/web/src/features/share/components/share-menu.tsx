@@ -12,12 +12,19 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
-import { shareText, shareUrl, telegramShareUrl, xShareUrl, type ShareTarget } from '../links';
+import {
+  shareText,
+  shareUrl,
+  telegramShareUrl,
+  xShareUrl,
+  type SharedCommand,
+  type ShareTarget,
+} from '../links';
 
 export interface ShareMenuProps {
   target: ShareTarget;
-  /** The command sentence, when sharing a command. */
-  commandTitle?: string;
+  /** The command, when sharing one from the feed. */
+  command?: SharedCommand;
   className?: string;
 }
 
@@ -33,11 +40,11 @@ function BrandIcon({ path }: { path: string }) {
  * Share a listed stock token: post to X or Telegram, or copy the link. The link is the website
  * URL that unfurls into a Blink (`/rwa/{assetId}?mint=`), so friends can buy from the post.
  */
-export function ShareMenu({ target, commandTitle, className }: ShareMenuProps) {
+export function ShareMenu({ target, command, className }: ShareMenuProps) {
   const [copied, setCopied] = useState(false);
   // Read at click time: the menu only renders on the client.
   const link = () => shareUrl(window.location.origin, target);
-  const text = shareText(target, commandTitle);
+  const text = shareText(target, command);
 
   async function copy() {
     try {

@@ -180,6 +180,19 @@ describe('CommandFeed', () => {
     expect(screen.queryByRole('button', { name: 'Share DEMO' })).toBeNull();
   });
 
+  it('does not offer sharing on a take-profit command', () => {
+    const takeProfit = makeCommand({
+      id: 'tp',
+      type: 'take_profit',
+      title: 'Take profit on SPYX: up 6.0%',
+      action: { kind: 'sell' },
+    });
+    renderFeed();
+    emit('snapshot', { commands: [takeProfit] });
+
+    expect(screen.queryByRole('button', { name: 'Share SPYX' })).toBeNull();
+  });
+
   it('renders the commands of the snapshot in server order', () => {
     renderFeed();
     emit('snapshot', { commands: [alert, buy], attribution: 'Powered by CoinGecko API' });

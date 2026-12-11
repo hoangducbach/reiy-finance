@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shareText, shareUrl, telegramShareUrl, xShareUrl } from './links';
+import { isShareableCommand, shareText, shareUrl, telegramShareUrl, xShareUrl } from './links';
 
 const NVDAX = 'Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh';
 const target = { assetId: 'nvidia', mint: NVDAX, assetName: 'NVIDIA', symbol: 'NVDAx' };
@@ -11,11 +11,29 @@ describe('share links', () => {
     );
   });
 
-  it('uses the command sentence when sharing a command', () => {
-    expect(shareText(target, 'Buy NVIDIA 1.2% below the NYSE close of Dec 10')).toBe(
-      'Buy NVIDIA 1.2% below the NYSE close of Dec 10 on Reiy',
+  it('keeps a buy sentence and turns gaps and alerts into an invitation to look', () => {
+    expect(
+      shareText(target, {
+        title: 'Buy NVIDIA 1.2% below the NYSE close of Dec 10',
+        type: 'buy_below_reference',
+      }),
+    ).toBe('Buy NVIDIA 1.2% below the NYSE close of Dec 10 — via Reiy');
+    expect(
+      shareText(target, {
+        title: 'NVIDIA trades 11.0% above its last NYSE close while the market is closed',
+        type: 'off_hours_gap',
+      }),
+    ).toBe(
+      'NVIDIA trades 11.0% above its last NYSE close while the market is closed — see it on Reiy',
     );
-    expect(shareText(target)).toBe('Buy NVIDIA on Solana through NVDAx on Reiy');
+    expect(shareText(target)).toBe('Buy NVIDIA on Solana through NVDAx — via Reiy');
+  });
+
+  it('never shares take-profit commands', () => {
+    expect(isShareableCommand('take_profit')).toBe(false);
+    expect(isShareableCommand('buy_below_reference')).toBe(true);
+    expect(isShareableCommand('off_hours_gap')).toBe(true);
+    expect(isShareableCommand('safety_alert')).toBe(true);
   });
 
   it('builds X and Telegram share intents with encoded text and URL', () => {

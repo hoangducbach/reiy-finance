@@ -25,6 +25,7 @@ import {
 import { AssetTokenLogo } from '@/features/assets/components/asset-token-logo';
 import { DEMO_ISSUER_ID } from '@/features/assets/hooks';
 import { ShareMenu } from '@/features/share/components/share-menu';
+import { isShareableCommand } from '@/features/share/links';
 import { formatUsd } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { SignalTags } from './signal-tags';
@@ -207,8 +208,8 @@ export const CommandCard = memo(function CommandCard({
             </p>
 
             <div className="flex items-center gap-2 self-start md:self-auto">
-              {/* The devnet demo token has no Blink; every listed token does. */}
-              {token.issuerId !== DEMO_ISSUER_ID ? (
+              {/* The devnet demo token has no Blink; take-profit commands are personal sells. */}
+              {token.issuerId !== DEMO_ISSUER_ID && isShareableCommand(command.type) ? (
                 <ShareMenu
                   target={{
                     assetId: command.assetId,
@@ -216,7 +217,7 @@ export const CommandCard = memo(function CommandCard({
                     assetName: command.assetName,
                     symbol: token.symbol,
                   }}
-                  commandTitle={command.title}
+                  command={{ title: command.title, type: command.type }}
                 />
               ) : null}
               <Button
