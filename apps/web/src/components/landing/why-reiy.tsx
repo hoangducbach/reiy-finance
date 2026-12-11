@@ -27,13 +27,13 @@ export interface Feature {
 export const FEATURES: readonly Feature[] = [
   {
     title: 'Commands, not charts',
-    body: 'Plain-language commands such as “Buy NVIDIA 0.9% below the NYSE close” that update as the market moves.',
+    body: 'Plain-language commands such as “Buy NVIDIA 0.9% below the NYSE close”, each with a size the pool can take. They update as the market moves.',
     Art: CommandsArt,
     large: true,
   },
   {
     title: 'The best token, picked for you',
-    body: 'Reiy quotes xStocks and Ondo side by side and takes the one that gets you more shares after fees.',
+    body: 'Reiy quotes xStocks and Ondo side by side and takes the one that gives you more shares after fees.',
     Art: BestTokenArt,
   },
   {
@@ -43,17 +43,17 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     title: 'Checked before you sign',
-    body: 'Every trade first reads the Token-2022 mint: pause, multiplier window, permanent delegate and transfer hook.',
+    body: 'Each trade first reads the Token-2022 mint: pause, multiplier window, permanent delegate and transfer hook.',
     Art: SafetyArt,
   },
   {
     title: 'Pushed, never polled',
-    body: 'Live prices stream to your screen the moment they change.',
+    body: 'Prices, safety checks and commands stream to your screen the moment they change.',
     Art: PushedArt,
   },
   {
     title: 'Share it as a Blink',
-    body: 'Turn any command into a Solana Blink that friends can act on right from a post.',
+    body: 'Share any listed stock as a Solana Blink that friends can buy from right inside a post.',
     Art: BlinkArt,
   },
 ];
