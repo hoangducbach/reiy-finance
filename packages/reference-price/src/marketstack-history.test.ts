@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createDailyCloseHistory } from './factory.js';
 import {
   createMarketstackHistory,
-  MARKETSTACK_HISTORY_FAILURE_KEY,
+  marketstackHistoryFailureKey,
   marketstackHistoryCacheKey,
 } from './marketstack-history.js';
 
@@ -115,10 +115,35 @@ describe('createMarketstackHistory', () => {
     const error = await history.getDailyCloses(['NVDA']).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(UpstreamError);
     expect(String((error as Error).message)).not.toContain(API_KEY);
-    expect(cache.store.get(MARKETSTACK_HISTORY_FAILURE_KEY)?.ttl).toBe(NEXT_PUBLISH_SECONDS);
+    expect(cache.store.get(marketstackHistoryFailureKey(API_KEY))?.ttl).toBe(NEXT_PUBLISH_SECONDS);
 
     await expect(history.getDailyCloses(['NVDA'])).rejects.toBeInstanceOf(UpstreamError);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a new API key retry after the old key failed in the same EOD cycle', async () => {
+    const cache = new FakeCache();
+    const spent = vi.fn(async () => jsonResponse({ error: { code: 'usage_limit_reached' } }, 429));
+    const oldKey = createMarketstackHistory({
+      apiKey: 'old-key',
+      cache,
+      fetch: spent,
+      now: () => NOW,
+    });
+    await expect(oldKey.getDailyCloses(['NVDA'])).rejects.toBeInstanceOf(UpstreamError);
+
+    const fresh = vi.fn(async () => jsonResponse(SERIES));
+    const newKey = createMarketstackHistory({
+      apiKey: 'new-key',
+      cache,
+      fetch: fresh,
+      now: () => NOW,
+    });
+    const closes = await newKey.getDailyCloses(['NVDA']);
+    expect(fresh).toHaveBeenCalledTimes(1);
+    expect(closes.get('NVDA')?.length).toBeGreaterThan(0);
+    // The fingerprint names the key without revealing it.
+    expect(marketstackHistoryFailureKey('old-key')).not.toContain('old-key');
   });
 
   it('rejects an unexpected shape without caching it', async () => {

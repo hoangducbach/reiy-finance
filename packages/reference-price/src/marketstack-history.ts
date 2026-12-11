@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Cache } from '@reiy/cache';
 import type { ReferenceClose } from '@reiy/core';
 import { UpstreamError } from '@reiy/core';
@@ -44,8 +45,15 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const marketstackHistoryCacheKey = (symbol: string): string =>
   `ref:marketstack:eod-history:${MARKETSTACK_HISTORY_DAYS}d:${symbol}`;
-/** Set after a failed history request; no new request until it expires. */
-export const MARKETSTACK_HISTORY_FAILURE_KEY = 'ref:marketstack:eod-history:failed';
+/**
+ * Set after a failed history request; no new request until it expires. Scoped to the API key
+ * (a short SHA-256 fingerprint, never the key), so swapping in a new key after a spent quota is
+ * not blocked by the old key's failure in the shared cache.
+ */
+export function marketstackHistoryFailureKey(apiKey: string): string {
+  const fingerprint = createHash('sha256').update(apiKey).digest('hex').slice(0, 8);
+  return `ref:marketstack:eod-history:failed:${fingerprint}`;
+}
 
 export interface MarketstackHistoryOptions {
   apiKey: string;
@@ -80,6 +88,7 @@ export function createMarketstackHistory(options: MarketstackHistoryOptions): Da
   if (!apiKey.trim()) throw new Error('Marketstack API key is required');
   const fetchImpl = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   const now = options.now ?? (() => new Date());
+  const failureKey = marketstackHistoryFailureKey(apiKey);
   const eodUrl = `${(options.baseUrl ?? MARKETSTACK_BASE_URL).replace(/\/+$/, '')}/eod`;
   const redact = (text: string): string => text.split(apiKey).join('[redacted]');
   /** Requests in flight, by symbol: concurrent callers share one request. */
@@ -150,7 +159,7 @@ export function createMarketstackHistory(options: MarketstackHistoryOptions): Da
   }
 
   async function load(symbols: readonly string[]): Promise<Map<string, ReferenceClose[]>> {
-    if ((await cache.get<boolean>(MARKETSTACK_HISTORY_FAILURE_KEY)) !== null) {
+    if ((await cache.get<boolean>(failureKey)) !== null) {
       throw new UpstreamError(SERVICE, null, 'eod history failed earlier today; not retried');
     }
     try {
@@ -163,7 +172,7 @@ export function createMarketstackHistory(options: MarketstackHistoryOptions): Da
       );
       return series;
     } catch (error) {
-      await cache.set(MARKETSTACK_HISTORY_FAILURE_KEY, true, ttlSeconds());
+      await cache.set(failureKey, true, ttlSeconds());
       throw error;
     }
   }

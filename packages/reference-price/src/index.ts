@@ -32,7 +32,7 @@ export type { MarketstackAdapterOptions } from './marketstack.js';
 export {
   createMarketstackHistory,
   MARKETSTACK_HISTORY_DAYS,
-  MARKETSTACK_HISTORY_FAILURE_KEY,
+  marketstackHistoryFailureKey,
   MARKETSTACK_HISTORY_MAX_SYMBOLS,
   marketstackHistoryCacheKey,
 } from './marketstack-history.js';
