@@ -24,6 +24,14 @@ describe('WhyReiy', () => {
     const drawings = container.querySelectorAll('[data-slot="line-art"]');
     expect(drawings).toHaveLength(FEATURES.length);
     for (const svg of drawings) expect(svg.getAttribute('aria-hidden')).toBe('true');
+    // Ambient loops keep every tile alive after it draws.
+    for (const svg of drawings) {
+      expect(
+        svg.querySelector(
+          '[data-slot="line-art-travel"],[data-slot="line-art-pulse"],[data-slot="line-art-swing"]',
+        ),
+      ).not.toBeNull();
+    }
   });
 
   it('shows the heading words and drawings still under reduced motion', () => {
@@ -35,6 +43,10 @@ describe('WhyReiy', () => {
     for (const svg of container.querySelectorAll('[data-slot="line-art"]')) {
       expect(svg.getAttribute('data-instant')).toBe('true');
     }
+    expect(
+      container.querySelector('[data-slot="line-art-travel"],[data-slot="line-art-pulse"]'),
+    ).toBeNull();
+    expect(container.querySelector('[data-slot="line-art-swing"]')).toBeNull();
   });
 });
 

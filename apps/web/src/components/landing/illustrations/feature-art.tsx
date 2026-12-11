@@ -1,6 +1,6 @@
 'use client';
 
-import { circle, Dot, Draw, LineArt, roundRect } from './line-art';
+import { circle, Dot, Draw, LineArt, Pulse, roundRect, Swing, Travel } from './line-art';
 
 /**
  * The landing's line drawings (design-system.md §7, "Landing"): thin geometric strokes in the
@@ -49,7 +49,13 @@ export function CommandsArt({ className }: ArtProps) {
         order={2}
         width={1.5}
       />
+      <Travel
+        d="M24 116C64 104 86 132 116 124S166 92 198 110S246 172 280 184S332 146 372 156"
+        order={2}
+        duration={5}
+      />
       <Draw d={circle(280, 184, 11)} glow order={5} />
+      <Pulse cx={280} cy={184} r={11} order={5} />
       <Dot cx={280} cy={184} r={3.5} glow order={5} />
       <Draw d="M291 186C330 194 352 212 398 214" tone="base" order={6} />
       <Draw d={roundRect(428, 52, 184, 58, 12)} tone="faint" order={3} />
@@ -60,6 +66,7 @@ export function CommandsArt({ className }: ArtProps) {
       <Draw d="M448 202H528" tone="faint" order={8} />
       <Draw d="M416 240H492" tone="faint" order={9} />
       <Draw d={roundRect(530, 228, 74, 24, 12)} glow order={9} />
+      <Travel d="M291 186C330 194 352 212 398 214" order={6} duration={2.4} r={2} />
     </LineArt>
   );
 }
@@ -71,7 +78,9 @@ export function BestTokenArt({ className }: ArtProps) {
       <Draw d={circle(36, 65, 8)} tone="strong" />
       <Draw d="M44 65C88 65 96 34 146 34H184" tone="strong" order={1} />
       <Draw d="M44 65C88 65 96 96 146 96H190" dashed tone="base" order={1} />
+      <Travel d="M44 65C88 65 96 34 146 34H184" order={1} duration={2.6} r={2} />
       <Draw d={circle(200, 34, 15)} glow order={3} />
+      <Pulse cx={200} cy={34} r={15} order={3} />
       <Draw d="M193 34l5 5 9-9" tone="strong" order={4} />
       <Draw d={circle(200, 96, 10)} tone="faint" order={3} />
       <Draw d="M232 24V44M242 19V49M252 14V54M262 9V59" tone="strong" order={5} />
@@ -87,7 +96,10 @@ export function GaslessArt({ className }: ArtProps) {
       <Draw d="M68 116A82 82 0 0 1 232 116" tone="strong" />
       <Draw d="M90 116A60 60 0 0 1 210 116" tone="faint" order={1} />
       <Draw d={arcTicks(150, 116, 82, 9, 0, 180, 13)} tone="base" order={2} />
-      <Draw d="M150 116L84 104" glow order={4} width={1.5} />
+      {/* The needle twitches off zero and falls back: the gas cost stays at 0. */}
+      <Swing ox={150} oy={116} angle={9} order={4}>
+        <Draw d="M150 116L84 104" glow order={4} width={1.5} />
+      </Swing>
       <Dot cx={150} cy={116} r={3.5} glow order={4} />
       <Draw d={circle(50, 92, 9)} tone="strong" order={5} />
     </LineArt>
@@ -106,6 +118,9 @@ export function SafetyArt({ className }: ArtProps) {
       <Dot cx={238} cy={38} order={3} />
       <Dot cx={238} cy={90} order={3} />
       <Draw d="M135 63l10 10 21-21" glow order={4} width={1.5} />
+      {/* A read sweeping across the mint, then the four checks again. */}
+      <Travel d="M48 64H252" order={1} duration={3.2} r={2} />
+      <Pulse cx={150} cy={64} r={26} order={4} />
     </LineArt>
   );
 }
@@ -121,6 +136,8 @@ export function PushedArt({ className }: ArtProps) {
       <Draw d="M112 65H176M170 59l7 6-7 6" tone="strong" order={3} />
       <Draw d={roundRect(190, 26, 92, 78, 10)} tone="strong" order={4} />
       <Draw d="M202 84L220 70L234 76L252 52L270 58" glow order={6} />
+      <Pulse cx={52} cy={65} r={18} order={1} />
+      <Travel d="M112 65H176" order={3} duration={1.4} r={2} />
     </LineArt>
   );
 }
@@ -138,6 +155,18 @@ export function BlinkArt({ className }: ArtProps) {
       <Draw d="M180 65C212 65 220 36 250 36M180 65C212 65 220 94 250 94" tone="base" order={4} />
       <Draw d={circle(258, 36, 8)} tone="strong" order={5} />
       <Draw d={circle(258, 94, 8)} tone="strong" order={5} />
+      <Travel
+        d="M166 78C186 72 200 65 212 60C224 52 232 36 250 36"
+        order={4}
+        duration={2.2}
+        r={2}
+      />
+      <Travel
+        d="M166 78C186 72 200 65 212 70C224 78 232 94 250 94"
+        order={4}
+        duration={2.8}
+        r={2}
+      />
     </LineArt>
   );
 }

@@ -151,6 +151,129 @@ export function Dot({
   );
 }
 
+/** Seconds the drawing takes to finish before ambient loops start. */
+function loopDelay(order: number): number {
+  return order * STEP_S + 0.6;
+}
+
+/**
+ * A glow dot that keeps travelling along `d` once the drawing is done: the price ticking, the
+ * order routing, the update arriving. SVG `animateMotion` keeps it on the path in every browser.
+ * Not rendered under reduced motion.
+ */
+export function Travel({
+  d,
+  order = 0,
+  duration = 3,
+  r = 2.5,
+}: {
+  d: string;
+  order?: number;
+  /** Seconds for one trip. */
+  duration?: number;
+  r?: number;
+}) {
+  const instant = useContext(InstantContext);
+  if (instant) return null;
+  return (
+    <motion.circle
+      data-slot="line-art-travel"
+      r={r}
+      variants={fade}
+      custom={{ order: order + 6, instant } satisfies Step}
+      stroke="none"
+      fill="var(--glow)"
+    >
+      <animateMotion dur={`${duration}s`} repeatCount="indefinite" path={d} />
+    </motion.circle>
+  );
+}
+
+const pulse: Variants = {
+  hidden: { opacity: 0, scale: 0.6 },
+  visible: (order: number) => ({
+    opacity: [0, 0.7, 0],
+    scale: [0.6, 1.8],
+    transition: {
+      delay: loopDelay(order),
+      duration: 2.4,
+      repeat: Infinity,
+      repeatDelay: 0.8,
+      ease: 'easeOut',
+    },
+  }),
+};
+
+/** A ring that keeps rippling out from (cx, cy): a live signal. Not rendered under reduced motion. */
+export function Pulse({
+  cx,
+  cy,
+  r,
+  order = 0,
+}: {
+  cx: number;
+  cy: number;
+  r: number;
+  order?: number;
+}) {
+  const instant = useContext(InstantContext);
+  if (instant) return null;
+  return (
+    <motion.circle
+      data-slot="line-art-pulse"
+      cx={cx}
+      cy={cy}
+      r={r}
+      variants={pulse}
+      custom={order}
+      stroke="var(--glow)"
+      style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
+    />
+  );
+}
+
+/**
+ * Children that keep swinging around (ox, oy) by up to `angle` degrees, like a needle that
+ * settles. Static under reduced motion.
+ */
+export function Swing({
+  ox,
+  oy,
+  angle,
+  order = 0,
+  children,
+}: {
+  ox: number;
+  oy: number;
+  angle: number;
+  order?: number;
+  children: ReactNode;
+}) {
+  const instant = useContext(InstantContext);
+  if (instant) return <g>{children}</g>;
+  return (
+    <motion.g
+      data-slot="line-art-swing"
+      variants={{
+        hidden: { rotate: 0 },
+        visible: {
+          rotate: [0, angle, angle * 0.4, 0],
+          transition: {
+            delay: loopDelay(order),
+            duration: 2.6,
+            repeat: Infinity,
+            repeatDelay: 1.2,
+            ease: 'easeInOut',
+          },
+        },
+      }}
+      style={{ transformBox: 'view-box', transformOrigin: `${ox}px ${oy}px` }}
+    >
+      {children}
+    </motion.g>
+  );
+}
+
 /** A circle as path data, starting at the top and running clockwise. */
 export function circle(cx: number, cy: number, r: number): string {
   return ellipse(cx, cy, r, r);
