@@ -1,0 +1,47 @@
+# Reiy Finance
+
+> Reiy Finance turns tokenized US stocks on Solana (xStocks, Ondo and others) into plain-language
+> buy and sell commands. It picks the token that gives the most shares, checks the Token-2022 mint
+> before every trade, and trades gasless from USDC through Jupiter. Built for the CoinGecko x
+> Superteam "Long Tail" hackathon, Consumer Apps track.
+
+Facts an agent can rely on:
+
+- Commands come from fixed, deterministic rules over measured data. No AI decides, and Reiy never
+  trades on its own: the user always signs in their wallet.
+- Buy commands appear only while the NYSE is outside its regular session. The reference is the
+  previous NYSE close, always shown with its date. It is not a live US quote.
+- Before every quote, prepare and Blink, the server decodes the Token-2022 mint. A paused mint, or
+  a Scaled UI multiplier change within 15 minutes, blocks the trade (HTTP 409). A permanent
+  delegate and a transfer hook are shown to the user.
+- Trades are real Solana mainnet transactions through Jupiter Swap API v2. Reiy sends no referral
+  fee and no slippageBps, so Jupiter's automatic gasless mode stays on.
+- Live data reaches the browser over Server-Sent Events. The client never polls.
+- Trade routes answer HTTP 451 to requests from the United States.
+- Market data: CoinGecko RWA and onchain (GeckoTerminal) APIs. NYSE closes: Finnhub, with
+  Marketstack as fallback.
+
+## App
+
+- [Landing and live Command Feed](https://reiy.finance/): commands pushed over SSE
+- [Command Deck](https://reiy.finance/app): Commands, Markets and Globe views
+
+## Read-only API
+
+- [Health](https://reiy.finance/api/health): returns {"status":"ok"}
+- [Watchlist](https://reiy.finance/api/rwa/watchlist): 20 assets, Solana tokens, prices, premiums, safety
+- [Command stream](https://reiy.finance/api/stream/commands): SSE events snapshot, upsert, remove
+- [Reference close for NVDA](https://reiy.finance/api/reference-price/NVDA): close, date, source
+- [Safety of NVDAx](https://reiy.finance/api/rwa/tokens/Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh/safety): decoded Token-2022 report
+- [Solana Actions rules](https://reiy.finance/actions.json): Blink routing
+
+## Docs
+
+- [README](https://github.com/hoangducbach/reiy-finance#readme): architecture, core sequence flows, algorithms
+- [Judging guide](https://github.com/hoangducbach/reiy-finance/blob/main/packages/docs/judging-guide.md): each claim mapped to code and tests
+- [BFF API contract](https://github.com/hoangducbach/reiy-finance/blob/main/apps/web/API.md): routes, bodies, error codes, SSE events
+- [Technical specification](https://github.com/hoangducbach/reiy-finance/blob/main/packages/docs/technical-specification.md): integrations and the "Needs live confirmation" list
+
+## Optional
+
+- [AGENTS.md](https://github.com/hoangducbach/reiy-finance/blob/main/AGENTS.md): rules for coding agents working in the repository

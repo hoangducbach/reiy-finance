@@ -1,6 +1,6 @@
 # TECHNICAL SPECIFICATION
 
-**Project:** SolRWA Terminal — Multi-Issuer Tokenized Stock Trading & Analytics Platform on Solana
+**Project:** Reiy Finance — commands, trading and analytics for tokenized US stocks on Solana
 **Version:** v2026.12 (Production & Hackathon Architecture)
 **Core stack:** Next.js 15 (App Router BFF), TypeScript 5.x, Upstash Redis, @solana/kit & @solana/spl-token, @solana/actions, Jupiter Swap V2 API, CoinGecko Pro/Analyst API, Solana MCP Server & CoinGecko MCP Server.
 
@@ -74,7 +74,7 @@ According to the official Solana documentation (SPL Token-2022 Program ID: `Toke
 
 ### 2.1. Analysis of the 4 Critical Token Extensions
 
-| Extension          | Type Enum (`@solana/spl-token`)   | Economic & Technical Impact                                                                                                                                                                                                               | Mandatory Rule at SolRWA Terminal                                                                                                                                     |
+| Extension          | Type Enum (`@solana/spl-token`)   | Economic & Technical Impact                                                                                                                                                                                                               | Mandatory Rule at Reiy Finance                                                                                                                                        |
 | ------------------ | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Scaled UI Amount   | `ExtensionType.ScaledUiAmount`    | The Mint account stores a `multiplier` (f64) field plus `newMultiplier` and `newMultiplierEffectiveTimestamp`. The displayed balance is `raw_amount * active_multiplier`, but the stored on-chain balance (`raw_amount`) does not change. | Every `amount` parameter sent to Jupiter Swap V2 must be computed in Raw Base Units (`<= raw_balance`). Never use the multiplied balance as the cap for a sell order. |
 | Pausable           | `ExtensionType.Pausable`          | The Mint account holds a boolean `paused` state. When `paused === true`, every Transfer, MintTo and Burn fails at the Solana runtime.                                                                                                     | Check the state live via RPC before building a transaction. If `paused === true`, disable the Buy/Sell buttons and show the error code `MINT_PAUSED_BY_ISSUER`.       |
@@ -354,7 +354,7 @@ id with names only when the screener has no row for it).
 
 ## 4. Transaction Execution Specification: Jupiter Swap V2 Gasless & Ondo Routing
 
-SolRWA Terminal uses the Jupiter Swap V2 API (`https://api.jup.ag/swap/v2`) as its sole meta-aggregator router, combining AMM liquidity (Metis), RFQ market making (JupiterZ), Dflow and OKX DEX simultaneously.
+Reiy Finance uses the Jupiter Swap V2 API (`https://api.jup.ag/swap/v2`) as its sole meta-aggregator router, combining AMM liquidity (Metis), RFQ market making (JupiterZ), Dflow and OKX DEX simultaneously.
 
 ### 4.1. Ondo Stocks Pair Enforcement Rule (OndoRoutingGuard)
 
@@ -462,9 +462,9 @@ export async function OPTIONS() {
 
 ## 6. Security, Legal Compliance & TradFi Data Strategy
 
-### 6.1. Geofencing & Access Control (Edge Middleware)
+### 6.1. Geofencing & Access Control (Next.js middleware)
 
-- **United States Geofencing:** The Vercel/Next.js Edge Middleware checks the geolocation header (`x-vercel-ip-country === 'US'`). Every request to the transaction execution endpoints (`/api/swap/*`, `/api/actions/*`) from a US IP address is rejected with HTTP status **451 Unavailable For Legal Reasons**.
+- **United States Geofencing:** The Next.js middleware (`apps/web/src/middleware.ts`) checks the hosting geolocation header (`x-vercel-ip-country === 'US'`, any case). Every request to `/api/swap/*`, `/api/actions/*` and `/api/commands/prepare` from a US IP address is rejected with HTTP status **451 Unavailable For Legal Reasons**.
 - **Legal structure labels:** Tokens in the loan-participation category (such as Tessera's `tOPENAI`) are flagged with `legalStructure: 'LOAN_PARTICIPATION'` in the configuration database, and the UI must clearly confirm that the holder has no voting rights and no dividend entitlement.
 
 ### 6.2. US Reference Price Source Swap Architecture (ReferencePriceAdapter)

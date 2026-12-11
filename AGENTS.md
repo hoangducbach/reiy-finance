@@ -6,10 +6,13 @@ fix this file in the same pull request.
 
 ## Project
 
-Reiy Finance is a trading and analytics terminal for tokenized US stocks (xStocks, Ondo, ...) on
-Solana. It is built for the CoinGecko x Solana hackathon.
+Reiy Finance turns tokenized US stocks on Solana (xStocks, Ondo, ...) into plain-language buy and
+sell commands. It is built for the CoinGecko x Superteam "Long Tail" hackathon, Consumer Apps
+track. Live at https://reiy.finance.
 
+- Commands: deterministic rules over market data (`packages/core/src/commands`), pushed over SSE.
 - Market data: CoinGecko RWA and onchain (GeckoTerminal) APIs.
+- NYSE reference closes: Finnhub, with Marketstack as fallback and for daily history.
 - Trades: Jupiter Swap API v2, gasless for new wallets.
 - Safety: Token-2022 extension checks before every trade.
 - Sharing: Solana Actions (Blinks).
@@ -22,6 +25,11 @@ Sources of truth, in this order:
    conventions.
 4. The code and its tests.
 
+Documents for readers outside the team: `README.md` (technical overview, architecture and
+sequence diagrams), `packages/docs/judging-guide.md` (claims mapped to code and tests) and
+`apps/web/public/llms.txt` (served at `/llms.txt` for AI agents). Update them in the same change
+when a claim, route or number they state changes.
+
 When code and spec disagree, ask or fix the spec in the same change. Never leave them silently
 out of sync.
 
@@ -31,16 +39,17 @@ npm workspaces monorepo. The root package is `reiy`, and every package is scoped
 
 | Path                       | What it is                                                                             |
 | -------------------------- | -------------------------------------------------------------------------------------- |
-| `apps/web`                 | Next.js 15 App Router: BFF API routes plus the frontend toolchain (no product UI yet)  |
+| `apps/web`                 | Next.js 15 App Router: landing, Command Deck, BFF API routes and SSE streams           |
 | `apps/web/src/server`      | BFF internals: `deps.ts` (dependency container), `http.ts` (errors), handlers, streams |
-| `packages/core`            | Pure domain logic and shared types: amounts, Ondo pair guard, geofence                 |
+| `packages/core`            | Pure domain logic: Command Feed rules and signals, amounts, Ondo pair guard, geofence  |
 | `packages/config`          | `loadServerConfig()`: env validation with zod                                          |
 | `packages/cache`           | `Cache` interface, memory and Upstash Redis caches, wallet cache keys                  |
 | `packages/solana`          | Token2022SafetyGuard: mint decoding and safety rules                                   |
 | `packages/coingecko`       | CoinGecko REST client (and price stream)                                               |
 | `packages/jupiter`         | Jupiter Swap API v2 order/execute client                                               |
-| `packages/reference-price` | US market session and reference prices (Marketstack EOD, Finnhub)                      |
-| `packages/docs`            | Specs and docs                                                                         |
+| `packages/reference-price` | NYSE session calendar and reference closes (Finnhub, Marketstack fallback and history) |
+| `packages/docs`            | Specification, design system, judging guide, build plan                                |
+| `apps/web/public/brands`   | Brand marks: `dark/` and `light/` (`icon.svg`, `logo.svg`, `logo-bend.svg`)            |
 | `e2e`                      | Docker-based end-to-end tests with mocked upstreams                                    |
 
 Workspace packages ship TypeScript source (no build step). Relative imports inside packages use the
@@ -81,7 +90,9 @@ too when you changed routes, the Dockerfile or upstream clients.
 ### Frontend
 
 - Read `apps/web/FRONTEND.md` and `packages/docs/design-system.md` before UI work.
-- Monochrome design: black and white surfaces, color only as signals. Tokens only, no raw hex.
+- Cool-neutral dark design: black and white pulled toward steel blue, color only as signals.
+  Tokens only, no raw hex. Brand marks come from `public/brands`: the icon in the header, the
+  inverse (white tile) logo in the dark footer, the bend logo as the favicon.
 - Add shadcn components with `npx shadcn@latest add`; treat `src/components/ui` as vendored.
 - Client code calls only the BFF (`/api/*`) and its SSE streams. Never call upstream APIs or
   import server packages (`@/server`, `@reiy/config`, `@reiy/cache`, upstream clients) from the
@@ -149,17 +160,20 @@ These come from the spec. A change that breaks one is a bug, even if tests pass.
 6. **Attribution.** Every BFF response that carries CoinGecko `/onchain/*` data includes the
    `attribution` field ("Powered by CoinGecko API"). In the UI, attribution appears once, in the
    site footer on every page (with GeckoTerminal), not next to each data block.
-7. **Geofencing.** `/api/swap/*`, `/api/actions/*` and `/api/commands/prepare` return `451` for
-   `x-vercel-ip-country: US`.
+7. **Geofencing.** `/api/swap/*`, `/api/actions/*` and `/api/commands/prepare` return `451` when
+   the hosting geolocation header (`x-vercel-ip-country`) is `US`.
 8. **Blinks only for listed tokens.** An Actions request must name a mint that belongs to the
    CoinGecko RWA asset in the URL.
-9. **Real-time means push.** Latency-sensitive data (prices, mint safety, Command Feed) goes to
-   clients over SSE (`/api/stream/*`). The BFF holds the upstream connections: the CoinGecko
-   WebSocket (`OnchainSimpleTokenPrice`), and Solana mint safety by batched
-   `getMultipleAccountsInfo` polling on mainnet (`accountSubscribe` only when
-   `SOLANA_SAFETY_TRANSPORT=subscribe`, and for the devnet demo). Clients still only receive
-   pushes; do not add client-side polling for live data. Never let a rate-limit error turn into
-   unbounded upstream retries (web3.js re-sends a failed `accountSubscribe` at once, forever).
+9. **Honest reference.** The NYSE reference is an end-of-day close (`priceKind: 'eod_close'`),
+   always shown with its date and never called a live price. Buy and gap commands exist only
+   outside the NYSE regular session.
+10. **Real-time means push.** Latency-sensitive data (prices, mint safety, Command Feed) goes to
+    clients over SSE (`/api/stream/*`). The BFF holds the upstream connections: the CoinGecko
+    WebSocket (`OnchainSimpleTokenPrice`), and Solana mint safety by batched
+    `getMultipleAccountsInfo` polling on mainnet (`accountSubscribe` only when
+    `SOLANA_SAFETY_TRANSPORT=subscribe`, and for the devnet demo). Clients still only receive
+    pushes; do not add client-side polling for live data. Never let a rate-limit error turn into
+    unbounded upstream retries (web3.js re-sends a failed `accountSubscribe` at once, forever).
 
 ## Security
 
@@ -195,10 +209,12 @@ Record anything you could not verify in the spec's "needs live confirmation" lis
 
 ## Environment
 
-- Copy `.env.example` to `.env.local` for local runs. Required: `SOLANA_RPC_URL`, a CoinGecko key
-  (`COINGECKO_PRO_API_KEY` or `COINGECKO_DEMO_API_KEY`), and a US reference price key:
-  `MARKETSTACK_API_KEY` (preferred) or `FINNHUB_API_KEY`.
-  Everything else is optional.
+- Copy `.env.example` to `apps/web/.env.local` for local runs. Required: `SOLANA_RPC_URL`, a
+  CoinGecko key (`COINGECKO_PRO_API_KEY` or `COINGECKO_DEMO_API_KEY`), and a US reference price
+  key: `FINNHUB_API_KEY`, `MARKETSTACK_API_KEY` or both (Finnhub serves closes, Marketstack is
+  the fallback). Everything else is optional.
+- Marketstack counts each ticker in a request as one request (free plan: 100 a month). Keep
+  `MARKETSTACK_HISTORY` off unless the plan has room.
 - Without Upstash variables the BFF uses an in-memory cache, which is fine for local runs and
   tests.
 - Long-lived SSE streams need a long-running Node server (the Docker image). On serverless,

@@ -12,7 +12,7 @@ asset sheet) are in place. What is done:
 - Next.js 15 App Router scaffold from `create-next-app` (TypeScript, Tailwind CSS 4, `src/`).
 - shadcn/ui initialized with the CLI (Radix primitives, preset Nova, Lucide icons, Geist), plus
   base components in `src/components/ui`.
-- The monochrome design tokens in `src/app/globals.css`.
+- The cool-neutral design tokens in `src/app/globals.css`.
 - Every library in section 2 installed and type-checked; React Query and Privy are wired.
 - The root layout, client providers and shared helpers (section 14, tasks 1–3).
 - The UI/UX Pro Max skill in `.claude/skills/ui-ux-pro-max` for design guidance.

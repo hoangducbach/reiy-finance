@@ -1,181 +1,54 @@
 # Reiy Finance
 
-**Tokenized US stocks on Solana, told as plain-language commands: what to buy, through which
-token, and whether the issuer can stop you. Gas-free, checked on-chain before every trade.**
+![Reiy Finance landing page: the chrome REIY wordmark over tokenized US stocks on Solana](packages/docs/images/landing.webp)
 
-Live: **https://reiy-finance.vercel.app** (landing with the live Command Feed) and
-**https://reiy-finance.vercel.app/app** (the Command Deck: Commands, Markets and Globe modes).
+**Tokenized US stocks on Solana, as plain-language commands.** Reiy tells you what to buy, through
+which token, and what the issuer can do to your wallet. Every trade is checked on-chain before you
+sign and is gasless from USDC.
 
-Built for the CoinGecko × Superteam "Long Tail" hackathon, Consumer Apps track.
+- Live app: **https://reiy.finance** (landing with the live Command Feed)
+- Command Deck: **https://reiy.finance/app** (Commands, Markets and Globe views)
+- For AI agents: [`/llms.txt`](apps/web/public/llms.txt) and the [judging guide](packages/docs/judging-guide.md)
 
-| Landing: chrome hero and the live Command Feed                                      | Command Deck: one command on stage, with its numbers                                  |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| ![Landing page with the 3D chrome REIY wordmark](packages/docs/images/landing.webp) | ![Command Deck showing a buy-below-close command](packages/docs/images/deck.webp)     |
-| **Globe: stocks pinned at their headquarters**                                      | **Asset sheet: two tokens compared, safety, then the buy**                            |
-| ![Globe mode with headquarters pins](packages/docs/images/globe.webp)               | ![Asset sheet comparing SPYX and SPYON before a buy](packages/docs/images/trade.webp) |
-
-Screenshots are from a local production build against the e2e mock upstreams (so logos show as
-ticker initials and the numbers are fixtures), 1440 × 900 at 2× scale.
+Built for the CoinGecko × Superteam "Long Tail" hackathon, Consumer Apps track. This README is a
+technical overview for developers and reviewers.
 
 ## Contents
 
-- [The problem](#the-problem)
-- [How it works](#how-it-works)
-- [CoinGecko data at work](#coingecko-data-at-work)
-- [Solana integration](#solana-integration)
+- [What it does](#what-it-does)
 - [Architecture](#architecture)
-- [Design](#design)
+- [Core flows](#core-flows)
+- [Algorithms](#algorithms)
+- [External APIs](#external-apis)
 - [Run it locally](#run-it-locally)
-- [Safety and honesty](#safety-and-honesty)
+- [Testing](#testing)
 - [Repository map](#repository-map)
+- [Limits and open questions](#limits-and-open-questions)
+- [Documents](#documents)
 
-## The problem
+## What it does
 
-NVIDIA alone has several tokens on Solana (xStocks NVDAx, Ondo NVDAon, ...). A newcomer has to
-answer three questions before buying one:
+One stock has several tokens on Solana. NVIDIA, for example, has xStocks `NVDAx` and Ondo
+`NVDAon`. Before buying one, a user has to answer three questions:
 
-1. **Is now a good price?** The token trades 24/7; the NYSE does not.
-2. **Which token?** Prices, liquidity and fees differ by issuer.
-3. **What can the issuer do to my wallet?** These are Token-2022 mints: issuers can pause them,
-   rescale balances and move tokens through a permanent delegate.
+1. **Is this a good price?** The token trades 24/7; the NYSE does not.
+2. **Which token?** Price, liquidity and fees differ by issuer.
+3. **What can the issuer do?** These are Token-2022 mints. Issuers can pause them, rescale
+   balances and move tokens through a permanent delegate.
 
-Today the answers sit across a screener, a DEX, a block explorer and a broker app.
+Reiy answers all three on one screen:
 
-**Who it is for**
+| Feature           | What happens                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------------ |
+| Command Feed      | Up to 5 commands such as _"Buy S&P 500 ETF 1.0% below the NYSE close of Dec 8, through SPYx"_          |
+| Best token        | Quotes the top two tokens of the stock for the same USDC amount and picks the one with the most shares |
+| Token-2022 safety | Decodes the mint before every quote, prepare and Blink; blocks paused mints and multiplier changes     |
+| Gasless trades    | Jupiter Swap API v2 `/order` and `/execute`; a USDC-only wallet can trade about $10 or more            |
+| Blinks            | Solana Actions for listed stocks, with $25, $100 and $500 buttons                                      |
+| Command Deck      | Commands view, a Markets table of 20 assets and a 3D Globe of stocks at their headquarters             |
 
-| User                                   | What Reiy gives them                                                       |
-| -------------------------------------- | -------------------------------------------------------------------------- |
-| Newcomers and retail outside the US    | One sentence per opportunity, email login, pay in USDC, no SOL needed      |
-| Traders who already hold xStocks, Ondo | Live premium vs the NYSE close, best token per trade, issuer-control flags |
-
-## How it works
-
-### 1. The Command Feed
-
-The home screen is a short feed (at most 5) of commands such as _"Buy S&P 500 ETF 1.0% below
-the NYSE close of Dec 8, through SPYx"_. Commands come from **fixed, deterministic rules** over
-measured data (no AI), and every number in the text comes from the same data snapshot.
-
-| Command               | Enters when                                                                                                | Leaves when                        | Action              |
-| --------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------- | ------------------- |
-| `buy_below_reference` | NYSE is not in its regular session; best token ≥ 0.8% below the NYSE previous close, DEX reserve ≥ $25,000 | Discount < 0.5%, or the NYSE opens | Buy $20 (prefilled) |
-| `off_hours_gap`       | NYSE is pre-market, after-hours or closed and the best token is ≥ 1.5% above the close                     | Premium < 1.0%, or the NYSE opens  | View                |
-| `safety_alert`        | The safety guard blocks a watched token (paused, or multiplier window), in any session                     | Token unblocked                    | View (explains why) |
-| `take_profit`         | With a wallet: unrealized PnL on a held token ≥ 5%, in any session                                         | PnL < 5%                           | Sell half           |
-
-- **Buy commands only outside the NYSE regular session.** The reference is the previous close. During
-  the regular session the stock trades live, so a gap to yesterday's close mostly means the stock
-  moved today, not that the token is cheap. Buy and gap commands leave at the opening bell at
-  once; discounts are buy commands and premiums are gap commands, so an asset never gets both.
-- **Two signals on every buy** (spec §8.6), shown as tags such as _"Size ≤ $12,000 · impact
-  <0.01% at $20"_ and _"Rare · 2.1σ"_:
-
-  | Signal         | Formula                                                                                                      | Data                                                                                                                                             |
-  | -------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-  | Suggested size | `impact(x) = x / (R/2 + x)`; `maxSize = I·(R/2)/(1−I)` with `I = 0.5%`, rounded down                         | DEX reserve `R` already in the feed; no extra call. An estimate: Jupiter's quote is what you sign                                                |
-  | Confidence     | `sigma = (mean − today) / std` of the daily premium vs the NYSE close; rare ≥ 2σ, uncommon ≥ 1σ, else common | GeckoTerminal daily OHLCV + one batched Marketstack request a day, opt-in with `MARKETSTACK_HISTORY=true`; ≥ 10 sessions or no confidence at all |
-
-- **Hysteresis and a 10 s minimum display time** keep commands from flickering.
-- **Symbols** are shown one way everywhere: xStocks `NVDAx`, Ondo `NVDAon`, others uppercase.
-- **Universe:** the top 20 stocks and ETFs by tokenized market cap that have a Solana token.
-- **Reference:** the NYSE previous close from Marketstack, always named with its date. Reiy
-  never calls it a live price.
-- **Never auto-executes.** Picking a command re-checks it (`POST /api/commands/prepare`); if the
-  market moved, the user sees `409 COMMAND_STALE` and why.
-- Rules: [`packages/core/src/commands`](packages/core/src/commands) (pure, unit-tested). Spec:
-  [§8](packages/docs/technical-specification.md#8-command-feed-core-consumer-experience).
-
-### 2. Best token, explained
-
-For a buy, `prepare` quotes the asset's top two Solana tokens (for example xStocks vs Ondo) with
-Jupiter **for the same USDC amount, in parallel**, and picks the one that returns **the most
-shares after fees**, normalised by decimals and each mint's Scaled UI multiplier. The user sees
-a templated reason, for example _"NVDAx gives 0.4% more NVIDIA shares than NVDAon for $20 after fees."_
-
-### 3. Gasless trade, sign only
-
-1. `prepare` (or `POST /api/swap/quote`) returns Jupiter Swap API v2 `/order`'s unsigned
-   transaction. Amounts are raw integer base units; no floating point on token amounts.
-2. The user signs in the dialog (Privy embedded wallet from an email login, or Phantom, Solflare,
-   Backpack). **Sign only, never send.**
-3. `POST /api/swap/execute` forwards it to Jupiter `/execute`, which co-signs and lands it.
-4. On success the BFF deletes the wallet's balance and PnL cache keys, so holdings update at once.
-
-Jupiter pays the network fee for a wallet with less than 0.01 SOL on trades of about $10 or more,
-so a wallet holding only USDC can trade ("0 SOL Gasless" badge). To keep this on, Reiy sends
-**no referral fee and no `slippageBps`**. If Jupiter returns no transaction, the BFF answers
-`422 ORDER_NOT_BUILDABLE` and the UI never asks the user to sign.
-
-### 4. Token-2022 safety guard
-
-Before every quote, prepare and Blink, `@reiy/solana` decodes the mint account and applies these
-rules:
-
-| Extension          | What Reiy does                                                                                      |
-| ------------------ | --------------------------------------------------------------------------------------------------- |
-| Pausable           | Paused → trading blocked (`409 TRADE_BLOCKED`, `MINT_PAUSED_BY_ISSUER`); buy commands become alerts |
-| Scaled UI Amount   | Applies the active multiplier to amounts; blocks trading ±15 minutes around a multiplier change     |
-| Permanent Delegate | Shown to the user: the issuer can move or burn tokens without the holder's signature                |
-| Transfer Hook      | Shown when set (the all-zero program id counts as none); trades go through the Jupiter router only  |
-
-Sells use `computeSafeSellRawAmount`: multiplier applied, rounded down, capped at the on-chain
-raw balance of the associated token account.
-
-### 5. Blinks (Solana Actions)
-
-`GET/POST /api/actions/rwa/{assetId}?mint=...` turns a listed token into a Blink with $25, $100
-and $500 buttons and a custom amount. Only mints that belong to that CoinGecko RWA asset are
-accepted. A Blink wallet signs **and sends** the transaction itself, so the BFF only returns
-transactions whose sole signer is the user; gasless or RFQ orders that need a co-signer get an
-`external-link` back to the in-app flow. See [API.md](apps/web/API.md#solana-actions-blinks).
-
-## CoinGecko data at work
-
-Every call goes through the BFF (`@reiy/coingecko`), with the key on the server only, and through
-the shared cache (Upstash Redis in production, memory locally).
-
-| CoinGecko endpoint or stream                                  | Cache        | What it powers                                                                           |
-| ------------------------------------------------------------- | ------------ | ---------------------------------------------------------------------------------------- |
-| `GET /rwas/markets` (`per_page=250`)                          | 60 s         | Command Feed universe (top 20), Markets table and heat strip, Globe list, landing logos  |
-| `GET /rwas/{id}` (tokens, tokenized market data)              | 60 s         | Each asset's Solana mints (`platforms.solana`), logo, the asset sheet's token list       |
-| `GET /rwas/{id}/market_chart`                                 | 60 s / 900 s | The stage chart on the Command Deck (`days=1`)                                           |
-| `GET /rwas/issuers/{id}`                                      | 300 s        | Issuer badges (xStocks, Ondo) on stock logos                                             |
-| `GET /rwas/issuers/list`                                      | 900 s        | `GET /api/rwa/issuers` (issuer filter)                                                   |
-| `GET /rwas/{id}/tickers` (`depth=true`)                       | 60 s         | `GET /api/rwa/assets/{id}/tickers`: DEX vs CEX liquidity, ±2% depth                      |
-| `GET /onchain/simple/networks/solana/token_price/{mints}`     | 15 s         | Token prices and **DEX reserve** (liquidity gate ≥ $25,000), REST fallback of the stream |
-| WebSocket `OnchainSimpleTokenPrice` (`stream.coingecko.com`)  | live         | Live prices pushed into the Command Feed, the deck and the asset sheet                   |
-| `GET /onchain/networks/solana/tokens/{mint}/info`             | 300 s        | `GET /api/rwa/tokens/{mint}/info`: GT score, authorities, honeypot flag                  |
-| `GET /onchain/networks/solana/tokens/{mint}/top_holders`      | 600 s        | `GET /api/rwa/tokens/{mint}/holders`: 40 holders with labels                             |
-| `GET /onchain/wallets/{address}/balances` (`networks=solana`) | 30 s         | The deck's "You" column; invalidated after each swap                                     |
-| `GET /onchain/wallets/{address}/pnl` (`networks=solana`)      | 60 s         | "You" column PnL and `take_profit` commands; invalidated after each swap                 |
-
-- One shared WebSocket per server process feeds every browser; with a demo key or a dropped
-  stream, one server-side refresher reads `token_price` every 15 s instead (chunks of 30 mints).
-- The tickers, token info and holders routes are in the BFF contract and e2e tests; the current
-  UI does not show them yet.
-- **Attribution:** every BFF response with `/onchain/*` data carries
-  `"attribution": "Powered by CoinGecko API"`, and the site footer on every page shows
-  "Powered by CoinGecko API" with GeckoTerminal.
-
-Shapes were checked through the CoinGecko MCP server and against the live API with a pro key
-([spec §3.3](packages/docs/technical-specification.md#33-live-confirmation-2026-12-09-pro-key)).
-
-## Solana integration
-
-| Piece                   | How Reiy uses it                                                                                                                            |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Token-2022 extensions   | Decodes Pausable, Scaled UI Amount (multiplier, new multiplier, effective time), Permanent Delegate and Transfer Hook from the mint account |
-| RPC reads               | Tokens without a live subscription are read in one `getMultipleAccountsInfo` call (≤ 100 mints)                                             |
-| Live mint safety        | Up to 40 watched mints re-read in one `getMultipleAccountsInfo` every 10 s, pushed on change (`accountSubscribe` optional, devnet demo)     |
-| Jupiter Swap API v2     | `/order` → user signs → `/execute`; automatic gasless; Ondo tokens forced through USDC                                                      |
-| Solana Actions / Blinks | `@solana/actions` headers (`X-Action-Version: 2.2.1`), `actions.json`, single-signer check on the decoded transaction                       |
-| Wallets                 | Privy embedded Solana wallets (email login) plus Wallet Standard wallets; Privy loads lazily, only when the user signs in or trades         |
-| Devnet live pause demo  | `scripts/demo-mint.ts` creates a Pausable, Scaled UI Token-2022 mint on devnet; `pause` turns its buy command into a safety alert live      |
-
-Mainnet facts checked live: NVDAx carries PermanentDelegate, ScaledUiAmountConfig,
-PausableConfig and TransferHook (8 decimals); NVDAon the same minus PermanentDelegate (9 decimals).
-How to run the devnet demo:
-[hackathon-build-plan.md](packages/docs/hackathon-build-plan.md#running-the-live-pause-demo).
+Commands come from fixed, deterministic rules over measured data. There is no AI in the
+decision, and Reiy never trades on its own: the user always signs.
 
 ## Architecture
 
@@ -183,50 +56,169 @@ How to run the devnet demo:
 flowchart LR
   subgraph Browser
     UI["Next.js UI<br/>landing, Command Deck"]
-    W["Privy wallet<br/>(sign only)"]
+    W["Wallet<br/>Privy or Wallet Standard<br/>(sign only)"]
   end
-  subgraph Vercel["BFF on Vercel (Next.js 15, Node runtime)"]
-    API["REST /api/*<br/>zod validation, geofence"]
+  subgraph BFF["BFF: Next.js 15 route handlers, Node runtime"]
+    API["REST /api/*<br/>zod validation, US geofence"]
     SSE["SSE /api/stream/*<br/>commands, prices, safety"]
-    HUB["Command hub<br/>rules, price and safety hubs"]
+    HUB["Command hub<br/>rules + price and safety hubs"]
   end
   UI -- "fetch" --> API
   SSE -- "push" --> UI
-  W -. "signed tx" .-> API
+  W -. "signed transaction" .-> API
   HUB --> SSE
-  API --> CGR["CoinGecko REST<br/>/rwas/*, /onchain/*"]
-  HUB --> CGR
+  API & HUB --> CG["CoinGecko REST<br/>/rwas/*, /onchain/*"]
   HUB --> CGW["CoinGecko WebSocket<br/>OnchainSimpleTokenPrice"]
   API --> JUP["Jupiter Swap API v2<br/>/order, /execute"]
-  HUB --> RPC["Solana RPC (QuickNode)<br/>getMultipleAccountsInfo, accountSubscribe"]
-  API --> RPC
-  HUB --> MS["Marketstack<br/>NYSE end-of-day close"]
-  API --> R[("Upstash Redis<br/>shared cache")]
+  API & HUB --> RPC["Solana RPC<br/>getMultipleAccountsInfo"]
+  HUB --> REF["NYSE closes<br/>Finnhub, Marketstack fallback"]
+  API & HUB --> R[("Redis cache<br/>Upstash, or memory")]
 ```
 
-**Push, not polling.** Live data (prices, mint safety, the Command Feed) reaches the browser over
-Server-Sent Events. The BFF holds one upstream connection per source per server process (the
-CoinGecko WebSocket; one batched Solana read per poll for mint safety), shared and
-reference-counted across clients. On Vercel a stream ends at the function time limit and
-`EventSource` reconnects to a fresh snapshot. The client never polls for live data.
+- **Backend for frontend (BFF).** The browser calls only `/api/*`. All API keys stay on the
+  server. Every handler is a function of `(request, params, deps)` with injected clients, clock
+  and `fetch`, so it is unit-tested with fakes. Contract: [apps/web/API.md](apps/web/API.md).
+- **Push, never poll.** Prices, mint safety and the Command Feed reach the browser over
+  Server-Sent Events (SSE). The BFF holds one upstream connection per source per process, shared
+  and reference-counted across clients. On serverless hosts a stream ends at the function time
+  limit and `EventSource` reconnects to a fresh snapshot.
+- **Pure domain core.** Rules, amounts and guards live in [`packages/core`](packages/core) and
+  [`packages/solana`](packages/solana) with no I/O, so they are tested in isolation.
 
-Every handler is a function of `(request, params, deps)` with injected clients, clock and `fetch`,
-so it is unit-tested with fakes. Contract: [apps/web/API.md](apps/web/API.md).
+## Core flows
 
-## Design
+### 1. Live Command Feed
 
-- **Cool-neutral glass.** Blue-black surfaces, steel light, white type. Color only as signals
-  (green, red, amber) and in stock logos. Liquid glass only on controls.
-- **3D where it pays:** a chrome "REIY" wordmark on the landing, a chrome token coin in the trade
-  flow, and the Globe: 24 stocks pinned at their headquarters on a dotted Earth, with live
-  premiums from the feed. All three lazy-load and fall back to 2D without WebGL.
-- **WCAG AA, measured.** Contrast is measured from Chromium screenshots at 1440 and 390 px (worst
-  background pixel behind the glyphs): muted text ≥ 5.0:1, Globe list text ≥ 6.1:1, the
-  primary "Buy $20" 13.0:1. Tables in [design-system.md](packages/docs/design-system.md).
-- **Reduced motion and transparency** are honoured: no float, spin, drift or travel under
-  `prefers-reduced-motion`; solid fills under `prefers-reduced-transparency`.
-- **Keyboard first:** J/K or arrows move through commands, Enter acts, B buys; the Globe is a
-  focusable group with a list beside it as the screen-reader source of truth.
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Browser
+  participant S as /api/stream/commands
+  participant H as Command hub
+  participant CG as CoinGecko
+  participant RPC as Solana RPC
+  participant REF as Finnhub / Marketstack
+  B->>S: EventSource (optional ?wallet=)
+  S->>H: subscribe
+  H->>CG: /rwas/markets: top 20 assets with a Solana token
+  H->>CG: WebSocket OnchainSimpleTokenPrice: price + DEX reserve per mint
+  H->>RPC: getMultipleAccountsInfo every 10 s: Token-2022 safety
+  H->>REF: NYSE previous close per ticker (cached until the next close)
+  H->>H: rules, hysteresis, 10 s minimum display, rank, top 5
+  H-->>S: snapshot, then upsert / remove
+  S-->>B: event: snapshot | upsert | remove
+```
+
+### 2. Buy from a command
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant B as Browser
+  participant API as BFF
+  participant RPC as Solana RPC
+  participant J as Jupiter Swap API v2
+  U->>B: Pick "Buy $20"
+  B->>API: POST /api/commands/prepare {commandId, amount, taker}
+  API->>API: Geofence (451 for US), re-check the rule on fresh data
+  API->>RPC: Read every mint of the asset (Token2022SafetyGuard)
+  alt Paused or in the ±15 min multiplier window
+    API-->>B: 409 COMMAND_STALE (TOKEN_BLOCKED)
+  end
+  API->>RPC: USDC balance of the taker
+  alt Not enough USDC
+    API-->>B: 422 ORDER_NOT_BUILDABLE (INSUFFICIENT_FUNDS)
+  end
+  par Same USDC amount, two tokens
+    API->>J: GET /order (token A)
+  and
+    API->>J: GET /order (token B)
+  end
+  API->>API: chooseBestQuote: most shares after fees
+  API-->>B: unsigned transaction + chosen token + reason
+  B->>U: Review screen
+  U->>B: Sign in wallet (sign only, never send)
+  B->>API: POST /api/swap/execute {signedTransaction, requestId}
+  API->>J: POST /execute (Jupiter lands it, gasless when eligible)
+  API->>API: Invalidate the taker's balance and PnL cache
+  API-->>B: Success + signature (Solscan link)
+```
+
+### 3. Token-2022 safety guard
+
+```mermaid
+flowchart TD
+  A[Mint address] --> B[Read mint account<br/>getMultipleAccountsInfo]
+  B --> C{Token-2022?}
+  C -- no --> OK[Tradable]
+  C -- yes --> D{Pausable: paused?}
+  D -- yes --> X1[Blocked: MINT_PAUSED_BY_ISSUER]
+  D -- no --> E{Scaled UI Amount:<br/>multiplier change within ±15 min?}
+  E -- yes --> X2[Blocked: MULTIPLIER_TRANSITION_WINDOW]
+  E -- no --> F[Tradable, with disclosures:<br/>permanent delegate, transfer hook,<br/>active multiplier]
+```
+
+Sells use `computeSafeSellRawAmount`: the Scaled UI multiplier is applied, the result is rounded
+down and capped at the raw on-chain balance. Token amounts are raw base-unit integers (`bigint`
+or integer strings), never floats.
+
+### 4. NYSE reference close
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant H as Command hub
+  participant F as Finnhub /quote
+  participant M as Marketstack /eod/latest
+  H->>F: quote(NVDA)
+  alt Regular session running
+    F-->>H: pc = close of the last finished session
+  else Market closed
+    F-->>H: c = close of the session of t
+  end
+  opt Finnhub fails
+    H->>M: eod/latest (fallback, each ticker counts as one request)
+  end
+  Note over H: Quotes are labelled eod_close and always shown with their date
+```
+
+## Algorithms
+
+All rules are deterministic. Thresholds live in
+[`packages/core/src/commands/constants.ts`](packages/core/src/commands/constants.ts).
+
+| Rule or signal        | Definition                                                                                                            |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `buy_below_reference` | NYSE outside its regular session; best token ≥ 0.8% below the previous close; DEX reserve ≥ $25,000. Exits below 0.5% |
+| `off_hours_gap`       | NYSE outside its regular session; best token ≥ 1.5% above the close. Exits below 1.0%. Informational only             |
+| `safety_alert`        | The guard blocks a watched token, in any session                                                                      |
+| `take_profit`         | With a wallet: unrealized PnL on a held token ≥ 5%. Action: sell half                                                 |
+| Premium               | `premium = tokenPrice / nyseClose − 1`                                                                                |
+| Suggested size        | Constant-product estimate: `impact(x) = x / (R/2 + x)`, `maxSize = I·(R/2)/(1−I)` with `I = 0.5%`                     |
+| Confidence (opt-in)   | `sigma = (mean − today) / std` of daily premiums over about 21 sessions; rare ≥ 2σ, uncommon ≥ 1σ; ≥ 10 sessions      |
+| Best token            | Most output shares for the same USDC input, normalised by decimals and the active multiplier                          |
+
+Buy and gap commands leave at the opening bell (`MARKET_OPEN`): during the regular session a gap
+to yesterday's close means the stock moved, not that the token is cheap. Picking a command
+re-checks it; if it no longer holds the API answers `409 COMMAND_STALE` with the reason.
+
+## External APIs
+
+| Provider            | Endpoints                                                                                             | Use                                               |
+| ------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| CoinGecko RWA       | `/rwas/markets`, `/rwas/{id}`, `/rwas/{id}/market_chart`, `/rwas/{id}/tickers`, `/rwas/issuers/*`     | Universe, Solana mints, logos, charts             |
+| CoinGecko onchain   | `/onchain/simple/networks/solana/token_price`, `/tokens/{mint}/info`, `/top_holders`, `/pools`, OHLCV | Prices, DEX reserve, token data, history          |
+| CoinGecko wallets   | `/onchain/wallets/{address}/balances`, `/pnl` (always `networks=solana`)                              | Holdings, PnL, `take_profit`                      |
+| CoinGecko WebSocket | `OnchainSimpleTokenPrice`                                                                             | Live prices (REST refresh every 15 s as fallback) |
+| Solana RPC          | `getMultipleAccountsInfo`, `getParsedTokenAccountsByOwner`, `getBalance`                              | Token-2022 safety, balance prechecks              |
+| Jupiter             | Swap API v2 `GET /order`, `POST /execute`                                                             | Quotes and gasless execution                      |
+| Finnhub             | `/quote`                                                                                              | NYSE previous close (primary)                     |
+| Marketstack         | `/v2/eod/latest`, `/v2/eod`                                                                           | Fallback close; daily history for confidence      |
+
+Every response that carries CoinGecko `/onchain/*` data includes
+`"attribution": "Powered by CoinGecko API"`, and the site footer on every page credits CoinGecko
+and GeckoTerminal.
 
 ## Run it locally
 
@@ -234,92 +226,82 @@ Requirements: Node 22 and npm. Docker only for the end-to-end suite.
 
 ```bash
 npm ci
-cp .env.example apps/web/.env.local   # then fill in the keys below
-npm run dev -w @reiy/web              # http://localhost:3000
 ```
 
-| Variable                                             | Required | Notes                                                                                 |
-| ---------------------------------------------------- | -------- | ------------------------------------------------------------------------------------- |
-| `SOLANA_RPC_URL`                                     | Yes      | Any mainnet RPC, e.g. `https://YOUR-ENDPOINT.solana-mainnet.quiknode.pro/YOUR_TOKEN/` |
-| `COINGECKO_PRO_API_KEY` or `COINGECKO_DEMO_API_KEY`  | Yes      | Pro enables the WebSocket stream; demo uses the 15 s REST refresh                     |
-| `MARKETSTACK_API_KEY` (or `FINNHUB_API_KEY`)         | Yes      | NYSE close; Marketstack free plan is end-of-day only, 100 requests/month              |
-| `JUPITER_API_KEY`                                    | No       | Keyless works at a lower rate limit                                                   |
-| `NEXT_PUBLIC_PRIVY_APP_ID`                           | No       | Without it the trade flow is a preview ("Wallet not configured")                      |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | No       | Without them the BFF uses an in-memory cache; Vercel's `KV_REST_API_*` also work      |
-| `DEMO_ASSET_MINT`                                    | No       | Devnet pause demo only; leave empty in production                                     |
+```bash
+cp .env.example apps/web/.env.local
+```
 
-Checks (the same as CI):
+```bash
+npm run dev -w @reiy/web
+```
 
-| Command            | What it runs                                                                          | Result (10 December 2026)      |
-| ------------------ | ------------------------------------------------------------------------------------- | ------------------------------ |
-| `npm run check`    | ESLint, Prettier, `tsc` for every workspace, Vitest                                   | Passes: 109 files, 1,456 tests |
-| `npm test`         | Vitest only (unit and component tests, fakes, no network)                             | 1,456 tests in about 25 s      |
-| `npm run test:e2e` | Production Docker image against mocked CoinGecko, Jupiter, Marketstack and Solana RPC | 10 files, 173 tests pass       |
+The app runs at http://localhost:3000.
+
+| Variable                                             | Required | Notes                                                                    |
+| ---------------------------------------------------- | -------- | ------------------------------------------------------------------------ |
+| `SOLANA_RPC_URL`                                     | Yes      | Any mainnet RPC                                                          |
+| `COINGECKO_PRO_API_KEY` or `COINGECKO_DEMO_API_KEY`  | Yes      | Pro enables the WebSocket; demo uses the 15 s REST refresh               |
+| `FINNHUB_API_KEY` and/or `MARKETSTACK_API_KEY`       | Yes      | With both, Finnhub serves closes and Marketstack is the fallback         |
+| `MARKETSTACK_HISTORY`                                | No       | `true` turns on confidence; costs about 20 Marketstack requests a day    |
+| `JUPITER_API_KEY`                                    | No       | Keyless works at a lower rate limit                                      |
+| `NEXT_PUBLIC_PRIVY_APP_ID`                           | No       | Without it the trade flow is a preview                                   |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | No       | Without them the BFF uses an in-memory cache (`KV_REST_API_*` also work) |
+| `DEMO_ASSET_MINT`                                    | No       | Devnet pause demo only; leave empty in production                        |
+
+All variables are documented in [`.env.example`](.env.example).
+
+## Testing
+
+| Command            | What it runs                                                                | Result (11 Dec 2026)   |
+| ------------------ | --------------------------------------------------------------------------- | ---------------------- |
+| `npm run check`    | ESLint, Prettier, `tsc` for every workspace, Vitest                         | 115 files, 1,655 tests |
+| `npm test`         | Vitest only: unit and component tests with fakes, no network                | 1,655 tests            |
+| `npm run test:e2e` | Production Docker image against mocked CoinGecko, Jupiter, Marketstack, RPC | 11 files, 181 tests    |
 
 Behind a TLS-intercepting proxy, pass its CA to the Docker build:
 `E2E_EXTRA_CA_CERTS=/path/to/ca.pem npm run test:e2e`. Clean up with `npm run test:e2e:down`.
-More developer rules: [AGENTS.md](AGENTS.md) and [apps/web/FRONTEND.md](apps/web/FRONTEND.md).
-
-## Safety and honesty
-
-- **Not financial advice.** Commands are rule outputs over public data, not recommendations.
-- **Real funds.** Trades are real Solana mainnet transactions. Only the "Reiy Demo Stock
-  (devnet)" token is devnet, and it can never be bought.
-- **Geofenced.** `/api/swap/*`, `/api/actions/*` and `/api/commands/prepare` answer
-  `451 Unavailable For Legal Reasons` to requests from the United States (`x-vercel-ip-country`).
-- **Keys stay on the server.** No API key in `NEXT_PUBLIC_*`, responses or logs; 5xx errors are
-  generic.
-
-**Verified live** (pro key and mainnet, 9–10 December 2026): RWA token shapes and Solana mints,
-issuer ids, 40 top holders, 100-mint `token_price` requests, `networks=solana` wallet calls, the
-WebSocket protocol, the Token-2022 extensions of NVDAx and NVDAon, keyless Jupiter orders, Ondo
-routing through USDC with `gasless: true`, Marketstack plan limits. Details:
-[spec §3.3](packages/docs/technical-specification.md#33-live-confirmation-2026-12-09-pro-key).
-
-**Needs live confirmation** (marked "Needs live confirmation" in the
-[technical specification](packages/docs/technical-specification.md)):
-
-- Whether CoinGecko accepts the attribution once in the site footer.
-- Whether CoinGecko's onchain price already reflects the Scaled UI multiplier (the multiplier is
-  shown next to the premium until then).
-- How often Blink orders stay gasless with `excludeRouters=jupiterz`, and whether dial.to and X
-  render an `external-link` Action response.
-- Minimum CoinGecko plan per endpoint and the WebSocket auth error shape.
-
-**Known limitations**
-
-- The reference is the **previous NYSE close** (Marketstack free plan), not a live US quote.
-- Trades below about $10 from a USDC-only wallet are not gasless; the UI warns.
-- On Vercel, SSE streams restart at the function time limit (short gap, then a fresh snapshot),
-  and each instance keeps its own upstream connections and feed state.
-- There is no Blink share button in the UI yet; Blinks are served by the Actions routes.
-- Tickers depth, token info and top holders are BFF routes without a UI yet.
 
 ## Repository map
 
 npm workspaces monorepo. Workspace packages ship TypeScript source; the Next app transpiles them.
 
-| Path                                                   | What it is                                                                    |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| [`apps/web`](apps/web)                                 | Next.js 15 app: landing, Command Deck, BFF routes, SSE streams                |
-| [`apps/web/src/server`](apps/web/src/server)           | BFF internals: dependency container, handlers, command hub, streams           |
-| [`packages/core`](packages/core)                       | Pure domain logic: Command Feed rules, raw amounts, Ondo pair guard, geofence |
-| [`packages/solana`](packages/solana)                   | Token2022SafetyGuard: mint decoding and safety rules                          |
-| [`packages/coingecko`](packages/coingecko)             | CoinGecko REST client and WebSocket price stream                              |
-| [`packages/jupiter`](packages/jupiter)                 | Jupiter Swap API v2 `/order` and `/execute` client                            |
-| [`packages/reference-price`](packages/reference-price) | NYSE session calendar and reference closes (Marketstack, Finnhub)             |
-| [`packages/cache`](packages/cache)                     | Cache interface: memory and Upstash Redis, wallet cache keys                  |
-| [`packages/config`](packages/config)                   | Server env validation with zod                                                |
-| [`packages/docs`](packages/docs)                       | Specification, design system, hackathon plan                                  |
-| [`e2e`](e2e)                                           | Docker end-to-end suite and the mock upstream server                          |
-| [`scripts`](scripts)                                   | Devnet demo mint, globe dot builder                                           |
+| Path                                                   | What it is                                                              |
+| ------------------------------------------------------ | ----------------------------------------------------------------------- |
+| [`apps/web`](apps/web)                                 | Next.js 15 app: landing, Command Deck, BFF routes, SSE streams          |
+| [`apps/web/src/server`](apps/web/src/server)           | BFF internals: dependency container, handlers, command hub, streams     |
+| [`packages/core`](packages/core)                       | Pure domain logic: Command Feed rules, signals, raw amounts, pair guard |
+| [`packages/solana`](packages/solana)                   | Token2022SafetyGuard: mint decoding, safety rules, batched reads        |
+| [`packages/coingecko`](packages/coingecko)             | CoinGecko REST client and WebSocket price stream                        |
+| [`packages/jupiter`](packages/jupiter)                 | Jupiter Swap API v2 `/order` and `/execute` client                      |
+| [`packages/reference-price`](packages/reference-price) | NYSE calendar and reference closes (Finnhub, Marketstack)               |
+| [`packages/cache`](packages/cache)                     | Cache interface: memory and Upstash Redis                               |
+| [`packages/config`](packages/config)                   | Server env validation with zod                                          |
+| [`packages/docs`](packages/docs)                       | Specification, design system, judging guide, demo plan                  |
+| [`e2e`](e2e)                                           | Docker end-to-end suite and mock upstream server                        |
+| [`scripts`](scripts)                                   | Devnet demo mint, globe dot builder                                     |
 
-**Documents**
+## Limits and open questions
 
-- [Technical specification](packages/docs/technical-specification.md): architecture, CoinGecko,
-  Token-2022, Jupiter, Blinks, Command Feed.
-- [BFF API contract](apps/web/API.md): routes, bodies, status and error codes, SSE events.
-- [Design system](packages/docs/design-system.md) and [frontend guide](apps/web/FRONTEND.md).
-- [Hackathon build plan](packages/docs/hackathon-build-plan.md): demo script and the devnet pause
-  demo.
-- [AGENTS.md](AGENTS.md): rules for contributors and coding agents.
+- **Not financial advice.** Commands are rule outputs over public data.
+- **Real funds.** Trades are Solana mainnet transactions. Only "Reiy Demo Stock (devnet)" is
+  devnet, and it cannot be bought.
+- **Geofenced.** `/api/swap/*`, `/api/actions/*` and `/api/commands/prepare` answer `451` to
+  requests from the United States.
+- **The reference is the previous NYSE close**, not a live US quote, and is always shown with its
+  date.
+- Trades below about $10 from a USDC-only wallet are not gasless; the UI says so before signing.
+- Items still to confirm on live data are listed under "Needs live confirmation" in the
+  [technical specification](packages/docs/technical-specification.md).
+
+## Documents
+
+| Document                                                                                | For                                                         |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| [Technical specification](packages/docs/technical-specification.md)                     | Product and integration spec, the source of truth           |
+| [BFF API contract](apps/web/API.md)                                                     | Routes, bodies, status and error codes, SSE events          |
+| [Judging guide](packages/docs/judging-guide.md)                                         | Reviewers and their agents: claims and where to verify them |
+| [Design system](packages/docs/design-system.md), [frontend guide](apps/web/FRONTEND.md) | UI rules and components                                     |
+| [Hackathon build plan](packages/docs/hackathon-build-plan.md)                           | Demo script and the devnet pause demo                       |
+| [AGENTS.md](AGENTS.md)                                                                  | Rules for contributors and coding agents                    |
+| [`/llms.txt`](apps/web/public/llms.txt)                                                 | Machine-readable overview, served at reiy.finance/llms.txt  |

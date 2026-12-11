@@ -1,8 +1,8 @@
 # Reiy Finance BFF API
 
-The BFF is the only caller of CoinGecko, Jupiter, Finnhub and the Solana RPC. All keys stay on the
-server. This file is the contract between the route handlers, the end-to-end tests and the future
-frontend.
+The BFF is the only caller of CoinGecko, Jupiter, Finnhub, Marketstack and the Solana RPC. All
+keys stay on the server. This file is the contract between the route handlers, the end-to-end
+tests and the frontend. Base URL in production: https://reiy.finance.
 
 ## Conventions
 
