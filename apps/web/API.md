@@ -115,7 +115,8 @@ those URLs themselves.
 ## Reference price
 
 `GET /api/reference-price/{symbol}` → `{ data: ReferencePriceQuote }`. Symbol is a US ticker such
-as `NVDA`.
+as `NVDA`. In MVP mode `priceUsd` is the latest final NYSE close (`priceKind: "eod_close"`), from
+Finnhub first and Marketstack when Finnhub fails.
 
 ## Swap: `/api/swap/*`
 

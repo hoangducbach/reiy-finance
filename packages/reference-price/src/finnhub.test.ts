@@ -40,7 +40,10 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function setup(respond: () => Response | Promise<Response> = () => jsonResponse(AAPL_QUOTE)) {
+function setup(
+  respond: () => Response | Promise<Response> = () => jsonResponse(AAPL_QUOTE),
+  closesOnly = false,
+) {
   const cache = new FakeCache();
   const fetchMock = vi.fn<typeof fetch>(async () => respond());
   let current = new Date('2026-01-12T15:00:00Z'); // Monday 10:00 EST
@@ -49,6 +52,7 @@ function setup(respond: () => Response | Promise<Response> = () => jsonResponse(
     cache,
     fetch: fetchMock,
     now: () => current,
+    closesOnly,
   });
   return {
     adapter,
@@ -202,5 +206,53 @@ describe('createFinnhubAdapter', () => {
     expect(() => createFinnhubAdapter({ apiKey: ' ', cache: new FakeCache() })).toThrow(
       /API key is required/,
     );
+  });
+});
+
+describe('createFinnhubAdapter with closesOnly', () => {
+  it('answers the previous close while today’s session runs', async () => {
+    // now Monday 10:00 EST; t is Monday 13:30 EST (live price).
+    const { adapter } = setup(undefined, true);
+    const quote = await adapter.getQuote('AAPL');
+    expect(quote).toMatchObject({
+      priceUsd: AAPL_QUOTE.pc,
+      priceKind: 'eod_close',
+      updatedAtIso: '2026-01-09T00:00:00.000Z',
+    });
+  });
+
+  it('answers the day’s close after 16:00 ET', async () => {
+    const closeQuote = { ...AAPL_QUOTE, t: 1_768_251_600 }; // Monday 16:00 EST
+    const { adapter, setNow } = setup(() => jsonResponse(closeQuote), true);
+    setNow('2026-01-12T23:00:00Z');
+    const quote = await adapter.getQuote('AAPL');
+    expect(quote).toMatchObject({
+      priceUsd: AAPL_QUOTE.c,
+      priceKind: 'eod_close',
+      updatedAtIso: '2026-01-12T00:00:00.000Z',
+    });
+  });
+
+  it('answers Friday’s close on the weekend', async () => {
+    const fridayClose = { ...AAPL_QUOTE, t: 1_767_992_400 }; // Friday 2026-01-09 16:00 EST
+    const { adapter, setNow } = setup(() => jsonResponse(fridayClose), true);
+    setNow('2026-01-10T15:00:00Z');
+    const quote = await adapter.getQuote('AAPL');
+    expect(quote).toMatchObject({
+      priceUsd: AAPL_QUOTE.c,
+      updatedAtIso: '2026-01-09T00:00:00.000Z',
+    });
+  });
+
+  it('fails when the session runs and Finnhub sent no previous close', async () => {
+    const { adapter } = setup(() => jsonResponse({ ...AAPL_QUOTE, pc: 0 }), true);
+    await expect(adapter.getQuote('AAPL')).rejects.toBeInstanceOf(UpstreamError);
+  });
+
+  it('keeps last prices without closesOnly', async () => {
+    const { adapter } = setup();
+    const quote = await adapter.getQuote('AAPL');
+    expect(quote.priceUsd).toBe(AAPL_QUOTE.c);
+    expect(quote.priceKind).toBeUndefined();
   });
 });

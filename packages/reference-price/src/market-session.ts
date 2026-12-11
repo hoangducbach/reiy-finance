@@ -112,3 +112,24 @@ export function latestPublishedEodDate(at: Date): string {
   }
   throw new Error('No NYSE trading day found within 7 days');
 }
+
+/** The ET calendar date (YYYY-MM-DD) of an instant. */
+export function etDateOf(at: Date): string {
+  if (Number.isNaN(at.getTime())) throw new RangeError('Invalid date');
+  return toEtWallClock(at).date;
+}
+
+/**
+ * The ET date (YYYY-MM-DD) of the latest NYSE trading day whose regular session has ended at `at`
+ * (16:00 ET, 13:00 on early-close days). Its close is final, unlike today's while the market is
+ * open.
+ */
+export function latestRegularCloseDate(at: Date): string {
+  if (Number.isNaN(at.getTime())) throw new RangeError('Invalid date');
+  for (let t = at.getTime(); at.getTime() - t <= MAX_LOOKAHEAD_MS; t -= STEP_MS) {
+    const clock = toEtWallClock(new Date(t));
+    const close = NYSE_EARLY_CLOSES.has(clock.date) ? EARLY_REGULAR_CLOSE : REGULAR_CLOSE;
+    if (isTradingDay(clock) && clock.minuteOfDay >= close) return clock.date;
+  }
+  throw new Error('No NYSE trading day found within 7 days');
+}

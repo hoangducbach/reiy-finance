@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { latestPublishedEodDate, nextEodPublishAt } from './market-session.js';
+import {
+  latestPublishedEodDate,
+  latestRegularCloseDate,
+  nextEodPublishAt,
+} from './market-session.js';
 
 // 2026-12-09 is a Wednesday; ET is UTC-5 in December (EST).
 describe('nextEodPublishAt', () => {
@@ -55,5 +59,23 @@ describe('latestPublishedEodDate', () => {
 
   it('skips a holiday', () => {
     expect(latestPublishedEodDate(new Date('2026-12-26T15:00:00Z'))).toBe('2026-12-24');
+  });
+});
+
+describe('latestRegularCloseDate', () => {
+  it('is the previous trading day while the regular session runs', () => {
+    expect(latestRegularCloseDate(new Date('2026-12-09T15:00:00Z'))).toBe('2026-12-08');
+  });
+
+  it('is today from 16:00 ET, before the end-of-day bar is published', () => {
+    expect(latestRegularCloseDate(new Date('2026-12-09T21:00:00Z'))).toBe('2026-12-09');
+  });
+
+  it('is Friday over the weekend', () => {
+    expect(latestRegularCloseDate(new Date('2026-12-13T15:00:00Z'))).toBe('2026-12-11');
+  });
+
+  it('is today from 13:00 ET on an early-close day', () => {
+    expect(latestRegularCloseDate(new Date('2026-12-24T18:30:00Z'))).toBe('2026-12-24');
   });
 });

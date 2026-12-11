@@ -2,7 +2,7 @@ import type { Cache } from '@reiy/cache';
 import { getOrSet } from '@reiy/cache';
 import type { ReferencePriceAdapter, ReferencePriceQuote } from '@reiy/core';
 import { UpstreamError } from '@reiy/core';
-import { classifyMarketSession } from './market-session.js';
+import { classifyMarketSession, etDateOf, latestRegularCloseDate } from './market-session.js';
 import { normalizeSymbol, SymbolNotFoundError } from './symbol.js';
 
 export const FINNHUB_BASE_URL = 'https://finnhub.io/api/v1';
@@ -20,12 +20,19 @@ export interface FinnhubAdapterOptions {
   baseUrl?: string;
   fetch?: typeof fetch;
   now?: () => Date;
+  /**
+   * Answer with the latest final NYSE close (`priceKind: 'eod_close'`) instead of the last price.
+   * The Command Feed needs closes (spec §8.1 "Honest labels"). Default false.
+   */
+  closesOnly?: boolean;
 }
 
 /** Part of the quote kept in cache. The session is derived on every read. */
 interface CachedFinnhubPrice {
   priceUsd: number;
   updatedAtIso: string;
+  /** Previous close (`pc`). Absent in entries cached before closes were kept. */
+  previousCloseUsd?: number;
 }
 
 /**
@@ -98,7 +105,26 @@ export function createFinnhubAdapter(options: FinnhubAdapterOptions): ReferenceP
       throw new UpstreamError(SERVICE, response.status, `quote for ${symbol} has invalid values`);
     }
 
-    return { priceUsd: body.c, updatedAtIso: new Date(body.t * 1000).toISOString() };
+    return {
+      priceUsd: body.c,
+      updatedAtIso: new Date(body.t * 1000).toISOString(),
+      ...(typeof body.pc === 'number' && body.pc > 0 && { previousCloseUsd: body.pc }),
+    };
+  }
+
+  /**
+   * The latest final close from one /quote. While today's session runs, `t` is today and `c` is
+   * live, so the final close is `pc` (the last closed session). Otherwise `c` is the close of `t`'s
+   * day. Returns null when the needed value is missing.
+   */
+  function finalClose(price: CachedFinnhubPrice, at: Date) {
+    const closedDate = latestRegularCloseDate(at);
+    const tradeDate = etDateOf(new Date(price.updatedAtIso));
+    if (tradeDate > closedDate) {
+      if (price.previousCloseUsd === undefined) return null;
+      return { priceUsd: price.previousCloseUsd, date: closedDate };
+    }
+    return { priceUsd: price.priceUsd, date: tradeDate };
   }
 
   return {
@@ -110,10 +136,26 @@ export function createFinnhubAdapter(options: FinnhubAdapterOptions): ReferenceP
         FINNHUB_QUOTE_TTL_SECONDS,
         () => loadPrice(symbol),
       );
+      const at = now();
+      if (options.closesOnly === true) {
+        const close = finalClose(price, at);
+        if (close === null) {
+          throw new UpstreamError(SERVICE, null, `quote for ${symbol} has no previous close`);
+        }
+        return {
+          symbol,
+          priceUsd: close.priceUsd,
+          session: classifyMarketSession(at),
+          // Date-only instant: consumers read the close's day from the first 10 characters.
+          updatedAtIso: `${close.date}T00:00:00.000Z`,
+          sourceProvider: 'finnhub_mvp',
+          priceKind: 'eod_close',
+        };
+      }
       return {
         symbol,
         priceUsd: price.priceUsd,
-        session: classifyMarketSession(now()),
+        session: classifyMarketSession(at),
         updatedAtIso: price.updatedAtIso,
         sourceProvider: 'finnhub_mvp',
       };

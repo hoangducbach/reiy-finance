@@ -10,13 +10,16 @@ import type { DailyCloseHistory } from './marketstack-history.js';
 export interface ReferencePriceAdapterOptions {
   /** USE_COMMERCIAL_TRADFI_FEED */
   useCommercialFeed: boolean;
-  /** MARKETSTACK_API_KEY. In MVP mode Marketstack wins over Finnhub when both keys are set. */
+  /**
+   * MARKETSTACK_API_KEY. With FINNHUB_API_KEY too, Finnhub serves closes and Marketstack is only
+   * the fallback: Marketstack counts each ticker as one request (free plan: 100 a month).
+   */
   marketstackApiKey?: string;
   /** MARKETSTACK_BASE_URL; defaults to Marketstack's v2 API. */
   marketstackBaseUrl?: string;
   /** MARKETSTACK_HISTORY: serve daily close history (signal confidence). Off by default. */
   historyEnabled?: boolean;
-  /** FINNHUB_API_KEY, used in MVP mode when no Marketstack key is set. */
+  /** FINNHUB_API_KEY. In MVP mode the primary source of NYSE closes (free: 60 calls a minute). */
   finnhubApiKey?: string;
   /** FINNHUB_BASE_URL; defaults to Finnhub's public API. */
   finnhubBaseUrl?: string;
@@ -47,28 +50,56 @@ export function createReferencePriceAdapter(
     });
   }
   const marketstackKey = options.marketstackApiKey?.trim();
-  if (marketstackKey) {
-    return createMarketstackAdapter({
-      apiKey: marketstackKey,
-      cache,
-      fetch,
-      now,
-      ...(options.marketstackBaseUrl !== undefined && { baseUrl: options.marketstackBaseUrl }),
-    });
-  }
-  const apiKey = options.finnhubApiKey?.trim();
-  if (!apiKey) {
+  const marketstack = marketstackKey
+    ? createMarketstackAdapter({
+        apiKey: marketstackKey,
+        cache,
+        fetch,
+        now,
+        ...(options.marketstackBaseUrl !== undefined && { baseUrl: options.marketstackBaseUrl }),
+      })
+    : null;
+  const finnhubKey = options.finnhubApiKey?.trim();
+  // Closes only: the Command Feed compares tokens with "the NYSE close of {date}" (spec §8.1).
+  const finnhub = finnhubKey
+    ? createFinnhubAdapter({
+        apiKey: finnhubKey,
+        cache,
+        fetch,
+        now,
+        closesOnly: true,
+        ...(options.finnhubBaseUrl !== undefined && { baseUrl: options.finnhubBaseUrl }),
+      })
+    : null;
+  if (finnhub && marketstack) return withFallback(finnhub, marketstack);
+  const adapter = finnhub ?? marketstack;
+  if (!adapter) {
     throw new Error(
       'MARKETSTACK_API_KEY or FINNHUB_API_KEY is required when USE_COMMERCIAL_TRADFI_FEED=false',
     );
   }
-  return createFinnhubAdapter({
-    apiKey,
-    cache,
-    fetch,
-    now,
-    ...(options.finnhubBaseUrl !== undefined && { baseUrl: options.finnhubBaseUrl }),
-  });
+  return adapter;
+}
+
+/** Asks `primary` first and `fallback` only when it fails, so the fallback's quota is spared. */
+function withFallback(
+  primary: ReferencePriceAdapter,
+  fallback: ReferencePriceAdapter,
+): ReferencePriceAdapter {
+  return {
+    async getQuote(symbol) {
+      try {
+        return await primary.getQuote(symbol);
+      } catch (primaryError) {
+        try {
+          return await fallback.getQuote(symbol);
+        } catch {
+          // The primary's error names the source users rely on; keep it.
+          throw primaryError;
+        }
+      }
+    },
+  };
 }
 
 /**

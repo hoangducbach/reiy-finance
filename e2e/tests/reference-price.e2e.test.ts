@@ -5,7 +5,7 @@ import { catalog } from '../support/fixtures';
 import type { DataBody } from '../support/types';
 
 // The e2e BFF runs with MARKETSTACK_API_KEY, so the reference feed is the Marketstack
-// end-of-day adapter (it wins over Finnhub when both keys are set).
+// end-of-day adapter (no FINNHUB_API_KEY here; with both keys Finnhub is primary).
 const { closes, closeDate, unknown, rateLimited, upstreamError } = catalog.referencePrice;
 
 interface ReferencePriceQuote {

@@ -1,5 +1,7 @@
 export {
   classifyMarketSession,
+  etDateOf,
+  latestRegularCloseDate,
   latestPublishedEodDate,
   MARKET_TIME_ZONE,
   nextEodPublishAt,

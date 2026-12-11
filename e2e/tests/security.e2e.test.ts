@@ -58,7 +58,7 @@ describe('API keys', () => {
     expect(byUpstream('jupiter').length).toBeGreaterThan(0);
     expect(byUpstream('marketstack').length).toBeGreaterThan(0);
     expect(byUpstream('solana').length).toBeGreaterThan(0);
-    // The BFF reads reference closes from Marketstack, never from Finnhub, in this stack.
+    // The BFF has no Finnhub key in this stack, so it reads closes from Marketstack only.
     expect(byUpstream('finnhub')).toEqual([]);
 
     const owner = {
