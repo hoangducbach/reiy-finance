@@ -175,10 +175,13 @@ function orderSigners(transaction: string): string[] {
   }
 }
 
-/** Reiy app page with the same buy prefilled, for orders a blink wallet cannot complete. */
+/**
+ * The Command Deck with this token's asset sheet open, for orders a blink wallet cannot complete.
+ * The sheet reads `asset` and `mint` from the URL; `amount` records what the Blink asked for.
+ */
 function inAppBuyUrl(origin: string, assetId: string, mint: string, amount: string): string {
-  const query = new URLSearchParams({ buy: assetId, mint, [AMOUNT_PARAM]: amount });
-  return `${origin}/?${query.toString()}`;
+  const query = new URLSearchParams({ asset: assetId, mint, [AMOUNT_PARAM]: amount });
+  return `${origin}/app?${query.toString()}`;
 }
 
 function postHref(origin: string, assetId: string, mint: string, amount: string): string {

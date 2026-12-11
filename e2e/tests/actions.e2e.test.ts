@@ -206,9 +206,9 @@ describe('POST /api/actions/rwa/{assetId}', () => {
       message: 'This order is gas-free and must be completed in Reiy.',
     });
     const link = new URL(response.body.externalLink!);
-    expect(link.pathname).toBe('/');
+    expect(link.pathname).toBe('/app');
     expect(Object.fromEntries(link.searchParams)).toEqual({
-      buy: RWA.xstock,
+      asset: RWA.xstock,
       mint: XSTOCK_MINT,
       amount: '25.5',
     });

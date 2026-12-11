@@ -425,7 +425,7 @@ describe('POST /api/actions/rwa/{assetId}', () => {
     const body = (await response.json()) as ActionPostResponse;
     expect(body).toEqual({
       type: 'external-link',
-      externalLink: `${ORIGIN}/?buy=nvidia&mint=${MINT}&amount=100.5`,
+      externalLink: `${ORIGIN}/app?asset=nvidia&mint=${MINT}&amount=100.5`,
       message: 'This order is gas-free and must be completed in Reiy.',
     });
     expect(body).not.toHaveProperty('transaction');
@@ -461,9 +461,9 @@ describe('POST /api/actions/rwa/{assetId}', () => {
       externalLink: string;
     };
     const link = new URL(body.externalLink);
-    expect(link.origin + link.pathname).toBe('http://localhost:3000/');
+    expect(link.origin + link.pathname).toBe('http://localhost:3000/app');
     expect(Object.fromEntries(link.searchParams)).toEqual({
-      buy: ASSET_ID,
+      asset: ASSET_ID,
       mint: MINT,
       amount: '0.000001',
     });
