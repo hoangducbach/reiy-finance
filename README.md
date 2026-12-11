@@ -13,8 +13,27 @@ sign and is gasless from USDC.
 Built for the CoinGecko × Superteam "Long Tail" hackathon, Consumer Apps track. This README is a
 technical overview for developers and reviewers.
 
+## Why it matters
+
+Tokenized stocks are a long-tail market: dozens of thin tokens per issuer, priced 24/7 against a
+stock that trades 6.5 hours a day. Reiy is built around three mechanisms that only exist for
+tokenized stocks:
+
+1. **Session-aware premium.** Each token is priced against the NYSE previous close, and buy
+   commands only fire while the NYSE is closed. During the session a gap to yesterday's close is
+   just the stock moving, so Reiy stays silent instead of calling it a discount.
+2. **Best token across issuers.** xStocks and Ondo tokens of the same stock are quoted for the
+   same USDC and compared in underlying shares, normalised by decimals and each mint's Scaled UI
+   multiplier.
+3. **Issuer powers, read before you sign.** The Token-2022 mint is decoded before every trade:
+   pause and multiplier changes block it; permanent delegate and transfer hook are disclosed.
+
+Every claim maps to code, tests and a live check in the
+[judging guide](packages/docs/judging-guide.md).
+
 ## Contents
 
+- [Why it matters](#why-it-matters)
 - [What it does](#what-it-does)
 - [Architecture](#architecture)
 - [Core flows](#core-flows)
