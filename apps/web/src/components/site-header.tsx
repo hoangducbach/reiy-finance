@@ -1,6 +1,7 @@
 'use client';
 
 import { useMotionValueEvent, useScroll } from 'motion/react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
@@ -60,8 +61,17 @@ export function SiteHeader({ children, wide = false, fullBleed = false }: SiteHe
         <div className="flex min-w-0 items-center gap-5">
           <Link
             href="/"
-            className="rounded-sm font-mono text-sm font-medium tracking-[0.32em] text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+            className="flex items-center gap-2.5 rounded-sm font-mono text-sm font-medium tracking-[0.32em] text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
           >
+            <Image
+              src="/brands/dark/icon.svg"
+              alt=""
+              width={24}
+              height={24}
+              className="size-6"
+              priority
+              unoptimized
+            />
             REIY
           </Link>
           <nav aria-label="Main">
