@@ -63,6 +63,10 @@ In code the palette lives in `apps/web/src/app/globals.css` under shadcn's token
 Primary actions are cold-white buttons with blue-black text. Secondary actions are outlined with
 `--border-strong` and white text. There is no brand hue.
 
+**Scrollbars.** The page scrolls without a visible bar. Inner scroll areas (tables, sheets,
+panels) show a 6 px thumb in foreground at 16% (30% on hover) on a transparent track
+(`globals.css`, base layer).
+
 ### 2.2 Highlights (signals only)
 
 | Token        | Hex       | Meaning                                                                    |
