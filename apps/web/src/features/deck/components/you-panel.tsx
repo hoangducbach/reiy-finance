@@ -2,13 +2,14 @@
 
 import { ArrowDownRight, ArrowUpRight, Wallet } from 'lucide-react';
 import { GlassControl } from '@/components/glass';
-import { AssetLogo } from '@/components/asset-logo';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { AssetTokenLogo } from '@/features/assets/components/asset-token-logo';
 import { useWalletSession } from '@/features/wallet/wallet-session';
 import { formatTokenAmount, formatUsd } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { useWalletSummary } from '../hooks';
+import { useMemo } from 'react';
+import { useWalletSummary, useWatchlist } from '../hooks';
 import type { Holding } from '../wallet-summary';
 import { MICRO_LABEL } from './command-stage';
 
@@ -19,13 +20,45 @@ export const YOU_HOLDINGS_SHOWN = 4;
  * "You": wallet value, profit and loss, and the largest holdings when a wallet is connected; a
  * one-line prompt to connect otherwise. Data from the wallet balances and PnL routes.
  */
-export function YouPanel({ headingId = 'you-heading' }: { headingId?: string }) {
+export function YouPanel({
+  headingId = 'you-heading',
+  onOpenAsset,
+  highlighted = false,
+}: {
+  headingId?: string;
+  /** Opens a holding's asset sheet; rows are plain text without it. */
+  onOpenAsset?: (assetId: string, mint: string) => void;
+  /** Briefly outlines the panel, e.g. after "Holdings" in the rail brought focus here. */
+  highlighted?: boolean;
+}) {
   const session = useWalletSession();
   const signedIn = session.status === 'signed-in' && session.address !== null;
   const wallet = useWalletSummary(signedIn ? session.address : null);
+  // The watchlist is already loaded by the deck (same query): it maps a mint to its stock.
+  const watchlist = useWatchlist(null);
+  const assetsByMint = useMemo(() => {
+    const map = new Map<string, HoldingAsset>();
+    for (const asset of watchlist.data?.assets ?? []) {
+      for (const token of asset.tokens) {
+        map.set(token.mint, {
+          assetId: asset.assetId,
+          assetImage: asset.assetImage,
+          issuerId: token.issuerId,
+        });
+      }
+    }
+    return map;
+  }, [watchlist.data]);
 
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-6">
+    <section
+      aria-labelledby={headingId}
+      data-highlighted={highlighted || undefined}
+      className={cn(
+        '-m-3 flex flex-col gap-6 rounded-2xl p-3 ring-1 ring-transparent transition-shadow duration-300 motion-reduce:transition-none',
+        highlighted && 'ring-foreground/30',
+      )}
+    >
       <h2 id={headingId} tabIndex={-1} className={cn(MICRO_LABEL, 'outline-none')}>
         You
       </h2>
@@ -47,6 +80,8 @@ export function YouPanel({ headingId = 'you-heading' }: { headingId?: string }) 
           unrealized={wallet.summary.unrealizedPnlUsd}
           realized={wallet.summary.realizedPnlUsd}
           holdings={wallet.summary.holdings}
+          assetsByMint={assetsByMint}
+          onOpenAsset={onOpenAsset}
         />
       )}
     </section>
@@ -78,16 +113,26 @@ function ConnectPrompt() {
   );
 }
 
+interface HoldingAsset {
+  assetId: string;
+  assetImage: string | null;
+  issuerId: string | null;
+}
+
 function WalletSummaryView({
   totalUsd,
   unrealized,
   realized,
   holdings,
+  assetsByMint,
+  onOpenAsset,
 }: {
   totalUsd: number | null;
   unrealized: number | null;
   realized: number | null;
   holdings: Holding[];
+  assetsByMint: ReadonlyMap<string, HoldingAsset>;
+  onOpenAsset?: (assetId: string, mint: string) => void;
 }) {
   return (
     <div className="flex flex-col gap-6">
@@ -117,23 +162,44 @@ function WalletSummaryView({
           <p className="text-sm text-muted-foreground">No tokenized stocks yet.</p>
         ) : (
           <ul aria-label="Holdings" className="flex flex-col">
-            {holdings.slice(0, YOU_HOLDINGS_SHOWN).map((holding) => (
-              <li
-                key={holding.mint}
-                className="flex items-center gap-3 border-b border-foreground/8 py-3 last:border-b-0"
-              >
-                <AssetLogo src={null} fallbackText={holding.symbol} size="sm" />
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-sm text-foreground">{holding.symbol}</span>
-                  <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                    {holding.balance ? safeAmount(holding.balance) : '—'}
+            {holdings.slice(0, YOU_HOLDINGS_SHOWN).map((holding) => {
+              const asset = assetsByMint.get(holding.mint);
+              const content = (
+                <>
+                  <AssetTokenLogo
+                    assetImage={asset?.assetImage ?? null}
+                    issuerId={asset?.issuerId ?? null}
+                    fallbackText={holding.symbol}
+                    size="sm"
+                  />
+                  <span className="flex min-w-0 flex-1 flex-col text-left">
+                    <span className="truncate text-sm text-foreground">{holding.symbol}</span>
+                    <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                      {holding.balance ? safeAmount(holding.balance) : '—'}
+                    </span>
                   </span>
-                </div>
-                <span className="text-sm text-foreground tabular-nums">
-                  {formatUsd(holding.valueUsd)}
-                </span>
-              </li>
-            ))}
+                  <span className="text-sm text-foreground tabular-nums">
+                    {formatUsd(holding.valueUsd)}
+                  </span>
+                </>
+              );
+              return (
+                <li key={holding.mint} className="border-b border-foreground/8 last:border-b-0">
+                  {asset && onOpenAsset ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenAsset(asset.assetId, holding.mint)}
+                      aria-label={`Open ${holding.symbol}`}
+                      className="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-md py-3 transition-colors duration-200 hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                    >
+                      {content}
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-3 py-3">{content}</div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>

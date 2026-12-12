@@ -228,7 +228,7 @@ function fetchRoutes(url: string): Response {
           total_value_usd: '2767.8',
           balances: [
             {
-              address: 'NVDAxMint',
+              address: 'NVDAx11111111111111111111111111111111111111',
               symbol: 'NVDAX',
               name: 'NVIDIA xStock',
               balance: '12.5',
@@ -653,6 +653,31 @@ describe('CommandDeck', () => {
       expect.anything(),
     );
     expect(fetchMock).toHaveBeenCalledWith(`/api/rwa/wallets/${WALLET}/pnl`, expect.anything());
+  });
+
+  it('opens a holding in its asset sheet, with the stock logo from the watchlist', async () => {
+    const user = userEvent.setup();
+    await renderDeck({ ...UNAVAILABLE_WALLET_SESSION, status: 'signed-in', address: WALLET });
+    const you = screen.getByRole('complementary', { name: 'You' });
+
+    const row = await within(you).findByRole('button', { name: 'Open NVDAX' });
+    await user.click(row);
+    expect(nav.push).toHaveBeenCalledWith(
+      '/app?asset=nvidia&mint=NVDAx11111111111111111111111111111111111111',
+      { scroll: false },
+    );
+  });
+
+  it('outlines the You panel and marks Holdings current when the rail picks it', async () => {
+    const user = userEvent.setup();
+    await renderDeck({ ...UNAVAILABLE_WALLET_SESSION, status: 'signed-in', address: WALLET });
+    const rail = screen.getAllByRole('navigation', { name: 'Deck sections' })[0]!;
+    const holdings = await within(rail).findByRole('button', { name: 'Holdings, 1' });
+
+    await user.click(holdings);
+    expect(holdings.getAttribute('aria-current')).toBe('true');
+    const panel = document.querySelector('section[aria-labelledby="you-heading"]');
+    expect(panel?.getAttribute('data-highlighted')).toBe('true');
   });
 
   it('opens the asset sheet from a globe selection', async () => {

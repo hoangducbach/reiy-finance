@@ -46,6 +46,8 @@ const GlobeView = dynamic(() => import('@/features/globe/globe-view').then((m) =
 });
 
 const DESKTOP_QUERY = '(min-width: 1024px)';
+/** How long "Holdings" in the rail outlines the You panel. */
+const YOU_HIGHLIGHT_MS = 1600;
 /** Same as `GLOBE_PANEL_ATTR` in the globe view, kept here so the globe stays out of this chunk. */
 const GLOBE_PANEL = { 'data-globe-panel': '' } as const;
 
@@ -158,6 +160,20 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
     },
   });
 
+  const [youHighlighted, setYouHighlighted] = useState(false);
+  useEffect(() => {
+    if (!youHighlighted) return;
+    const timer = window.setTimeout(() => setYouHighlighted(false), YOU_HIGHLIGHT_MS);
+    return () => window.clearTimeout(timer);
+  }, [youHighlighted]);
+  const openHolding = useCallback(
+    (assetId: string, mint: string) => {
+      setYouOpen(false);
+      openAsset(assetId, mint);
+    },
+    [openAsset],
+  );
+
   const alerts = feed.commands.filter((command) => command.severity === 'warning').length;
   const counts: Record<RailItem, number | null> = {
     commands: feed.loaded ? feed.commands.length : null,
@@ -165,8 +181,9 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
     holdings: wallet.summary ? wallet.summary.holdings.length : null,
     alerts: feed.loaded ? alerts : null,
   };
-  const activeRail: RailItem | null =
-    view === 'markets'
+  const activeRail: RailItem | null = youHighlighted
+    ? 'holdings'
+    : view === 'markets'
       ? 'watchlist'
       : view === 'commands'
         ? filter === 'alerts'
@@ -195,6 +212,8 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
           const heading = document.getElementById('you-heading');
           heading?.scrollIntoView?.({ block: 'nearest' });
           heading?.focus();
+          // The panel is already on screen: outline it so the click visibly lands somewhere.
+          setYouHighlighted(true);
         } else {
           setYouOpen(true);
         }
@@ -276,7 +295,7 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
                 bodyClassName="overflow-y-auto p-4"
               >
                 <aside aria-label="You">
-                  <YouPanel />
+                  <YouPanel onOpenAsset={openHolding} highlighted={youHighlighted} />
                 </aside>
               </GlassPanel>
             </div>
@@ -346,7 +365,7 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
               aria-label="You"
               className="sticky top-16 hidden h-[calc(100dvh-4rem)] overflow-y-auto py-10 lg:block"
             >
-              <YouPanel />
+              <YouPanel onOpenAsset={openHolding} highlighted={youHighlighted} />
             </aside>
           )}
         </div>
@@ -384,7 +403,7 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
             <SheetDescription className="sr-only">
               Your wallet value, profit and holdings.
             </SheetDescription>
-            <YouPanel headingId="you-sheet-heading" />
+            <YouPanel headingId="you-sheet-heading" onOpenAsset={openHolding} />
           </SheetContent>
         </Sheet>
 
