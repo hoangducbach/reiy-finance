@@ -35,7 +35,7 @@ https://reiy.finance. Machine-readable summary: https://reiy.finance/llms.txt.
 | API keys never reach the browser, logs or error bodies      | `apps/web/src/server/http.ts`, `packages/config`                                                                         | `http.test.ts`, `e2e/tests/security.e2e.test.ts`                     |
 | CoinGecko attribution on every `/onchain/*` response        | BFF handlers (`attribution` field), `apps/web/src/components/coingecko-attribution.tsx`                                  | handler tests, e2e                                                   |
 
-Test files sit next to the code they test. Run everything with `npm run check` (1,696 tests) and
+Test files sit next to the code they test. Run everything with `npm run check` (1,695 tests) and
 `npm run test:e2e` (185 tests against mocked upstreams in Docker).
 
 ## Live checks
