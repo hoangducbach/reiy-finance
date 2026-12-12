@@ -68,7 +68,10 @@ export type ExecuteData =
     }
   | { status: 'Failed'; code: number | null; message: string; signature: string | null };
 
-/** What the user picked: a feed command, or a token from the asset sheet (buy only). */
+/**
+ * What the user picked: a feed command, or a token from the asset sheet or Holdings. An asset
+ * request buys by default; `side: 'sell'` sells an amount of the token the user chooses.
+ */
 export type TradeRequest =
   | { kind: 'command'; command: Command }
   | {
@@ -78,12 +81,21 @@ export type TradeRequest =
       /** The stock's logo (https), or `null`. */
       assetImage: string | null;
       token: PreparedToken;
+      side?: TradeSide;
+      /** Sells: the held balance as a decimal string (display and validation only), if known. */
+      balance?: string | null;
     };
 
 export type TradeSide = 'buy' | 'sell';
 
 export function tradeSide(request: TradeRequest): TradeSide {
-  return request.kind === 'command' && request.command.action.kind === 'sell' ? 'sell' : 'buy';
+  if (request.kind === 'asset') return request.side ?? 'buy';
+  return request.command.action.kind === 'sell' ? 'sell' : 'buy';
+}
+
+/** A take-profit command: the BFF sells half the position, so there is no amount to pick. */
+export function isHalfSell(request: TradeRequest): boolean {
+  return request.kind === 'command' && request.command.action.kind === 'sell';
 }
 
 export function tradeToken(request: TradeRequest): PreparedToken {
@@ -111,8 +123,8 @@ export const EXECUTE_PATH = '/api/swap/execute';
 
 /**
  * Asks the BFF for an order. Command requests go through `prepare` (re-check, comparison,
- * explanation); asset-sheet buys through `swap/quote` for the picked token. `amount` is USDC for
- * buys and ignored for sells (the BFF sells half of the position).
+ * explanation); asset buys and sells through `swap/quote` for the picked token. `amount` is USDC
+ * for buys, token units for asset sells, and ignored for command sells (the BFF sells half).
  */
 export async function requestTradeQuote(
   request: TradeRequest,
@@ -134,24 +146,26 @@ export async function requestTradeQuote(
   }
 
   const { token } = request;
+  const side = tradeSide(request);
   const data = checkQuote(
     await fetchJson<SwapQuoteData>(QUOTE_PATH, {
       ...init,
       method: 'POST',
       json: {
         issuer: issuerParam(token.issuerId),
-        side: 'buy',
+        side,
         rwaMint: token.mint,
         amount,
         taker,
       },
     }),
   );
-  // Same share maths as prepare: raw out amount, token decimals, active Scaled UI multiplier.
+  // Same share maths as prepare: raw token amount (bought, or sold after the BFF's cap), token
+  // decimals, active Scaled UI multiplier.
   const { shares } = chooseBestQuote([
     {
       mint: token.mint,
-      outRawAmount: data.outAmount,
+      outRawAmount: side === 'buy' ? data.outAmount : data.inAmount,
       decimals: data.safety.decimals,
       activeMultiplier: data.safety.activeMultiplier,
     },

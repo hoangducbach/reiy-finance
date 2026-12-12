@@ -39,7 +39,7 @@ export interface TradeFlowOptions {
 }
 
 export interface StartTradeOptions {
-  /** Prefilled USDC amount for buys. Defaults to the command's suggestion, else $20. */
+  /** Prefilled amount: USDC for buys (the command's suggestion, else $20), tokens for sells. */
   amount?: string;
   /** Skip the amount step: the amount was already chosen. */
   review?: boolean;
@@ -260,9 +260,11 @@ export function useTradeFlow({ onSeeCommands }: TradeFlowOptions = {}): TradeFlo
 }
 
 function defaultAmount(request: TradeRequest): string {
-  return request.kind === 'command'
-    ? (request.command.action.suggestedAmountUsd ?? DEFAULT_BUY_USDC)
-    : DEFAULT_BUY_USDC;
+  if (request.kind === 'command') {
+    return request.command.action.suggestedAmountUsd ?? DEFAULT_BUY_USDC;
+  }
+  // A sell starts empty: the user picks a share of the balance or types an amount.
+  return tradeSide(request) === 'sell' ? '' : DEFAULT_BUY_USDC;
 }
 
 function errorContext(request: TradeRequest, stage: TradeErrorContext['stage']): TradeErrorContext {

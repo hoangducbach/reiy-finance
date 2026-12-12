@@ -419,6 +419,65 @@ describe('TradeDialog', () => {
     expect(screen.queryByText('Also compared')).toBeNull();
   });
 
+  it('sells a chosen amount of a holding through the swap quote route', async () => {
+    const user = userEvent.setup();
+    // Selling 0.5 SPYX (8 decimals) for 297 USDC.
+    const quote: Partial<CommandPrepareData> = prepared({
+      inAmount: '50000000',
+      outAmount: '297000000',
+      gasless: false,
+    });
+    delete quote.commandId;
+    delete quote.chosen;
+    delete quote.alternatives;
+    delete quote.explanation;
+    const calls = stubFetch({ '/api/swap/quote': { status: 200, body: { data: quote } } });
+    renderFlow(signedIn());
+    start({
+      kind: 'asset',
+      side: 'sell',
+      balance: '2',
+      assetId: 'sp500-tokenized-etf',
+      assetName: 'S&P 500 ETF',
+      assetImage: null,
+      token: { mint: X, symbol: 'SPYX', issuerId: 'xstocks' },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'How much to sell?' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: '25%' }));
+    expect((screen.getByLabelText('Amount to sell') as HTMLInputElement).value).toBe('0.5');
+    await user.click(screen.getByRole('button', { name: 'Review order' }));
+
+    expect(await screen.findByRole('heading', { name: 'Sell SPYX' })).toBeTruthy();
+    expect(calls[0]).toEqual({
+      url: '/api/swap/quote',
+      body: { issuer: 'xstocks', side: 'sell', rwaMint: X, amount: '0.5', taker: TAKER },
+    });
+    expect(screen.getByText('0.5 SPYX')).toBeTruthy();
+    expect(screen.getByText('297 USDC')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Change amount' })).toBeTruthy();
+  });
+
+  it('does not let a holding sell exceed the balance', async () => {
+    const user = userEvent.setup();
+    const calls = stubFetch({});
+    renderFlow(signedIn());
+    start({
+      kind: 'asset',
+      side: 'sell',
+      balance: '2',
+      assetId: 'sp500-tokenized-etf',
+      assetName: 'S&P 500 ETF',
+      assetImage: null,
+      token: { mint: X, symbol: 'SPYX', issuerId: 'xstocks' },
+    });
+
+    await user.type(await screen.findByLabelText('Amount to sell'), '3');
+    await user.click(screen.getByRole('button', { name: 'Review order' }));
+    expect(await screen.findByText('That is more than you hold.')).toBeTruthy();
+    expect(calls).toHaveLength(0);
+  });
+
   it('explains a stale command and leads back to the feed', async () => {
     const user = userEvent.setup();
     const current = makeCommand({ title: 'Buy S&P 500 ETF 0.6% below the NYSE close of Dec 8' });

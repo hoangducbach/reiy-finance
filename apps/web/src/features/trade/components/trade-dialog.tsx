@@ -18,12 +18,13 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { AssetTokenLogo } from '@/features/assets/components/asset-token-logo';
 import { formatTokenAmount } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { tradeAssetImage, tradeAssetName, tradeSide, tradeToken } from '../api';
+import { isHalfSell, tradeAssetImage, tradeAssetName, tradeSide, tradeToken } from '../api';
 import type { TradeErrorView } from '../errors';
 import { isBusy, type TradeState } from '../machine';
 import { SignatureLink } from '../toasts';
 import { EXPIRY_MARGIN_MS, expiryMs, type TradeFlow } from '../use-trade-flow';
 import { AmountForm } from './amount-form';
+import { SellAmountForm } from './sell-amount-form';
 import { TokenCoinSlot } from './token-coin-slot';
 import { TradeConfirmation } from './trade-confirmation';
 
@@ -99,10 +100,50 @@ function TradeDialogBody({
   const assetName = tradeAssetName(state.request);
   const assetImage = tradeAssetImage(state.request);
   const label = `${side === 'buy' ? 'Buy' : 'Sell'} · ${assetName}`;
+  const halfSell = isHalfSell(state.request);
+  const sellTitle = (symbol: string) =>
+    halfSell ? `Sell half of your ${symbol}` : `Sell ${symbol}`;
+  const amountFooter = (
+    <Footer>
+      <Button variant="outline" className={ACTION_BUTTON} onClick={flow.close}>
+        Cancel
+      </Button>
+      <Button type="submit" className={ACTION_BUTTON}>
+        Review order
+      </Button>
+    </Footer>
+  );
 
   switch (state.status) {
     case 'login':
     case 'amount':
+      if (side === 'sell') {
+        return (
+          <>
+            <Header
+              label={label}
+              title="How much to sell?"
+              logo={
+                <AssetTokenLogo
+                  assetImage={assetImage}
+                  fallbackText={token.symbol}
+                  issuerId={token.issuerId}
+                  size="md"
+                />
+              }
+              description={`You sell ${token.symbol} and receive USDC. The token is checked before you sign.`}
+            />
+            <SellAmountForm
+              balance={state.request.kind === 'asset' ? (state.request.balance ?? null) : null}
+              symbol={token.symbol}
+              defaultAmount={state.amount ?? ''}
+              onSubmit={flow.submitAmount}
+            >
+              {amountFooter}
+            </SellAmountForm>
+          </>
+        );
+      }
       return (
         <>
           <Header
@@ -123,14 +164,7 @@ function TradeDialogBody({
             }
           />
           <AmountForm defaultAmount={state.amount ?? ''} onSubmit={flow.submitAmount}>
-            <Footer>
-              <Button variant="outline" className={ACTION_BUTTON} onClick={flow.close}>
-                Cancel
-              </Button>
-              <Button type="submit" className={ACTION_BUTTON}>
-                Review order
-              </Button>
-            </Footer>
+            {amountFooter}
           </AmountForm>
         </>
       );
@@ -140,7 +174,7 @@ function TradeDialogBody({
         <>
           <Header
             label={label}
-            title={side === 'buy' ? `Buy ${assetName}` : `Sell half of your ${token.symbol}`}
+            title={side === 'buy' ? `Buy ${assetName}` : sellTitle(token.symbol)}
             description="Checking prices and token safety…"
           />
           <div aria-busy="true" className="flex flex-col gap-3">
@@ -171,15 +205,13 @@ function TradeDialogBody({
         <>
           <Header
             label={label}
-            title={
-              side === 'buy'
-                ? `Buy ${quote.chosen.symbol}`
-                : `Sell half of your ${quote.chosen.symbol}`
-            }
+            title={side === 'buy' ? `Buy ${quote.chosen.symbol}` : sellTitle(quote.chosen.symbol)}
             description={
               side === 'buy'
                 ? 'Review the order, then sign it in your wallet.'
-                : 'You sell half of this position for USDC. Review, then sign in your wallet.'
+                : halfSell
+                  ? 'You sell half of this position for USDC. Review, then sign in your wallet.'
+                  : 'You sell for USDC. Review, then sign in your wallet.'
             }
           />
           <TradeConfirmation
@@ -198,7 +230,7 @@ function TradeDialogBody({
           ) : null}
           <Footer>
             {state.status === 'confirming' || state.status === 'expired' ? (
-              side === 'buy' ? (
+              !halfSell ? (
                 <Button variant="outline" className={ACTION_BUTTON} onClick={flow.editAmount}>
                   Change amount
                 </Button>
@@ -283,7 +315,7 @@ function TradeDialogBody({
             <Button variant="outline" className={ACTION_BUTTON} onClick={flow.close}>
               Close
             </Button>
-            <ErrorAction error={error} flow={flow} side={side} />
+            <ErrorAction error={error} flow={flow} canEditAmount={!halfSell} />
           </Footer>
         </>
       );
@@ -294,11 +326,11 @@ function TradeDialogBody({
 function ErrorAction({
   error,
   flow,
-  side,
+  canEditAmount,
 }: {
   error: TradeErrorView;
   flow: TradeFlow;
-  side: 'buy' | 'sell';
+  canEditAmount: boolean;
 }) {
   switch (error.action) {
     case 'see-commands':
@@ -308,7 +340,7 @@ function ErrorAction({
         </Button>
       );
     case 'edit-amount':
-      return side === 'buy' ? (
+      return canEditAmount ? (
         <Button className={ACTION_BUTTON} onClick={flow.editAmount}>
           Change amount
         </Button>

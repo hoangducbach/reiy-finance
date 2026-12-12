@@ -1,4 +1,5 @@
-import { tradeSide, type TradeQuote, type TradeRequest } from './api';
+import { isHalfSell, tradeSide, type TradeQuote, type TradeRequest } from './api';
+import { checkSellAmount } from './sell-amount';
 import { checkUsdcAmount } from './amount';
 import type { TradeErrorView } from './errors';
 
@@ -18,7 +19,7 @@ import type { TradeErrorView } from './errors';
 
 interface FlowBase {
   request: TradeRequest;
-  /** USDC for buys; `null` for sells (the BFF sells half of the position). */
+  /** USDC for buys, token units for asset sells; `null` for command sells (the BFF sells half). */
   amount: string | null;
 }
 
@@ -79,7 +80,7 @@ export type TradeEvent =
 
 export const IDLE: TradeState = { status: 'idle' };
 
-/** States from which a buy can go back to the amount step. */
+/** States from which a buy or an asset sell can go back to the amount step. */
 const EDITABLE: ReadonlySet<TradeStatus> = new Set(['confirming', 'expired', 'failed', 'stale']);
 
 /** While the wallet signs or the trade is in flight, the flow cannot be closed or restarted. */
@@ -91,10 +92,10 @@ export function tradeReducer(state: TradeState, event: TradeEvent): TradeState {
   switch (event.type) {
     case 'START': {
       if (isBusy(state)) return state;
-      const sell = tradeSide(event.request) === 'sell';
-      const base = { request: event.request, amount: sell ? null : event.amount };
-      // A buy skips the amount step only with an amount the BFF would accept.
-      const review = sell || (event.review && isValidAmount(base.amount));
+      const halfSell = isHalfSell(event.request);
+      const base = { request: event.request, amount: halfSell ? null : event.amount };
+      // Skips the amount step only with an amount the BFF would accept.
+      const review = halfSell || (event.review && isValidAmount(event.request, base.amount));
       const next = review ? 'preparing' : 'amount';
       if (event.taker === null) return { ...base, status: 'login', next };
       return next === 'amount'
@@ -113,7 +114,7 @@ export function tradeReducer(state: TradeState, event: TradeEvent): TradeState {
 
     case 'SUBMIT_AMOUNT': {
       if (state.status !== 'amount') return state;
-      const check = checkUsdcAmount(event.amount);
+      const check = amountCheck(state.request, event.amount);
       if (!check.ok) return state;
       return {
         request: state.request,
@@ -181,7 +182,7 @@ export function tradeReducer(state: TradeState, event: TradeEvent): TradeState {
 
     case 'EDIT_AMOUNT':
       if (!EDITABLE.has(state.status) || state.status === 'idle') return state;
-      if (tradeSide(state.request) !== 'buy') return state;
+      if (isHalfSell(state.request)) return state;
       return { request: state.request, amount: state.amount, status: 'amount' };
 
     case 'CLOSE':
@@ -189,6 +190,12 @@ export function tradeReducer(state: TradeState, event: TradeEvent): TradeState {
   }
 }
 
-function isValidAmount(amount: string | null): boolean {
-  return amount !== null && checkUsdcAmount(amount).ok;
+/** USDC rules for buys, token-unit rules (up to the held balance) for asset sells. */
+function amountCheck(request: TradeRequest, amount: string) {
+  if (tradeSide(request) === 'buy') return checkUsdcAmount(amount);
+  return checkSellAmount(amount, request.kind === 'asset' ? request.balance : null);
+}
+
+function isValidAmount(request: TradeRequest, amount: string | null): boolean {
+  return amount !== null && amountCheck(request, amount).ok;
 }
