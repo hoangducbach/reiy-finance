@@ -35,7 +35,7 @@ describe('DecodeSection', () => {
     expect(readRows()).toEqual([
       ['Pausable', 'OK: not paused'],
       ['Scaled UI multiplier', 'OK: stable'],
-      ['Permanent delegate', 'Note: present — issuer can move tokens'],
+      ['Permanent delegate', 'Note: issuer can move tokens'],
       ['Transfer hook', 'OK: none'],
     ]);
     for (const visual of screen.getAllByTestId('decode-visual')) {

@@ -7,6 +7,7 @@ import { FROSTED_PANEL } from '@/components/glass';
 import { EncryptedText } from '@/components/ui/encrypted-text';
 import { cn } from '@/lib/utils';
 import { Eyebrow } from './eyebrow';
+import { Key } from './key';
 import { EASE_OUT, usePrefersReducedMotion } from './motion';
 
 export type DecodeTone = 'pass' | 'notice';
@@ -22,7 +23,7 @@ export interface DecodeRow {
 export const DECODE_ROWS: readonly DecodeRow[] = [
   { label: 'Pausable', value: 'not paused', tone: 'pass' },
   { label: 'Scaled UI multiplier', value: 'stable', tone: 'pass' },
-  { label: 'Permanent delegate', value: 'present — issuer can move tokens', tone: 'notice' },
+  { label: 'Permanent delegate', value: 'issuer can move tokens', tone: 'notice' },
   { label: 'Transfer hook', value: 'none', tone: 'pass' },
 ];
 
@@ -80,9 +81,8 @@ export function DecodeSection() {
               Before you sign, Reiy decodes the token.
             </h2>
             <p className="mt-5 max-w-[44ch] text-base leading-relaxed text-muted-foreground">
-              Every order waits for a live read of the Token-2022 mint. A paused mint or a
-              multiplier change within 15 minutes blocks the trade; issuer powers are shown, not
-              hidden.
+              Every order waits for a live <Key>Token-2022</Key> read. A <Key>paused</Key> mint or a{' '}
+              <Key>multiplier change</Key> blocks it; issuer powers are shown.
             </p>
           </div>
           <div className="flex flex-col justify-center">
@@ -127,14 +127,20 @@ function DecodeRowView({
       animate={{ opacity: revealed ? 1 : 0.4 }}
       transition={{ duration: instant ? 0 : 0.3, ease: EASE_OUT }}
     >
-      <dt className="font-mono text-xs tracking-[0.16em] text-muted-foreground uppercase">
+      <dt className="shrink-0 font-mono text-xs tracking-[0.16em] text-muted-foreground uppercase">
         {row.label}
       </dt>
-      <dd className={cn('flex items-center gap-2 font-mono text-sm', tone.className)}>
+      {/* Values sit flush right; a value that wraps stays right-aligned beside its icon. */}
+      <dd
+        className={cn(
+          'flex items-start gap-2 font-mono text-sm sm:justify-end sm:text-right',
+          tone.className,
+        )}
+      >
         <tone.Icon
           aria-hidden="true"
           className={cn(
-            'size-4 shrink-0 transition-opacity duration-300',
+            'mt-0.5 size-4 shrink-0 transition-opacity duration-300',
             !revealed && 'opacity-0',
           )}
         />

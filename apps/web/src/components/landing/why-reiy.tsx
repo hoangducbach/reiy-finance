@@ -1,11 +1,12 @@
 'use client';
 
 import { MotionConfig } from 'motion/react';
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { BentoGrid, BentoGridItem } from '@/components/ui/bento-grid';
 import { FROSTED_PANEL } from '@/components/glass';
 import { cn } from '@/lib/utils';
 import { Eyebrow } from './eyebrow';
+import { Key } from './key';
 import {
   BestTokenArt,
   BlinkArt,
@@ -18,7 +19,8 @@ import { RevealHeading } from './reveal-heading';
 
 export interface Feature {
   title: string;
-  body: string;
+  /** One short line; key terms in `<Key>` read brighter and bolder than the rest. */
+  body: ReactNode;
   Art: ComponentType<{ className?: string }>;
   /** The one large tile. */
   large?: boolean;
@@ -27,33 +29,58 @@ export interface Feature {
 export const FEATURES: readonly Feature[] = [
   {
     title: 'Commands, not charts',
-    body: 'Plain-language commands such as “Buy NVIDIA 0.9% below the NYSE close”, each with a size the pool can take. They update as the market moves.',
+    body: (
+      <>
+        Plain sentences like <Key>“Buy NVIDIA 0.9% below the close”</Key>, sized to the pool and
+        updated live.
+      </>
+    ),
     Art: CommandsArt,
     large: true,
   },
   {
     title: 'The best token, picked for you',
-    body: 'Reiy quotes xStocks and Ondo side by side and takes the one that gives you more shares after fees.',
+    body: (
+      <>
+        <Key>xStocks</Key> or <Key>Ondo</Key>: you get the one with more shares.
+      </>
+    ),
     Art: BestTokenArt,
   },
   {
     title: '0 SOL for gas',
-    body: 'Trades of about $10 or more from USDC are gasless, so a new wallet needs no SOL.',
+    body: (
+      <>
+        Trades of <Key>$10+ in USDC</Key> are gasless through <Key>Jupiter</Key>.
+      </>
+    ),
     Art: GaslessArt,
   },
   {
     title: 'Checked before you sign',
-    body: 'Each trade first reads the Token-2022 mint: pause, multiplier window, permanent delegate and transfer hook.',
+    body: (
+      <>
+        Every trade reads the <Key>Token-2022</Key> mint first.
+      </>
+    ),
     Art: SafetyArt,
   },
   {
     title: 'Pushed, never polled',
-    body: 'Prices, safety checks and commands stream to your screen the moment they change.',
+    body: (
+      <>
+        Prices and commands <Key>stream live</Key> to your screen.
+      </>
+    ),
     Art: PushedArt,
   },
   {
-    title: 'Share it as a Blink',
-    body: 'Share any listed stock as a Solana Blink that friends can buy from right inside a post.',
+    title: 'Share in one tap',
+    body: (
+      <>
+        Post any stock to <Key>X</Key> or <Key>Telegram</Key> with its own preview card.
+      </>
+    ),
     Art: BlinkArt,
   },
 ];

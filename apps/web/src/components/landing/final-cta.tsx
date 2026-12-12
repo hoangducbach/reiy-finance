@@ -6,6 +6,7 @@ import { HoverBorderGradient } from '@/components/ui/hover-border-gradient';
 import { LiquidGlass } from '@/components/ui/liquid-glass';
 import { cn } from '@/lib/utils';
 import { Eyebrow } from './eyebrow';
+import { Key } from './key';
 import { usePrefersReducedMotion } from './motion';
 import { RevealHeading } from './reveal-heading';
 import { COMMANDS_HREF, scrollToCommands } from './scroll-to-commands';
@@ -53,7 +54,7 @@ export function FinalCta() {
           className="mt-4 max-w-[18ch] text-3xl leading-[1.1] font-light tracking-[-0.03em] text-balance md:text-5xl"
         />
         <p className="mt-5 max-w-[44ch] text-base leading-relaxed text-muted-foreground">
-          Pick a command, review the order and sign. No SOL needed for gas.
+          Pick a command, review, sign. <Key>No SOL needed</Key> for gas.
         </p>
         <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
           {reduceMotion ? (

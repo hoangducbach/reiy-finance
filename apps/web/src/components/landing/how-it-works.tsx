@@ -6,29 +6,42 @@ import { FROSTED_PANEL } from '@/components/glass';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { cn } from '@/lib/utils';
 import { Eyebrow } from './eyebrow';
+import { Key } from './key';
 import { PickArt, ReviewArt, SignArt } from './illustrations/feature-art';
 import { usePrefersReducedMotion } from './motion';
 
 export interface Step {
   title: string;
-  body: string;
+  body: ReactNode;
   Art: ComponentType<{ className?: string }>;
 }
 
 export const STEPS: readonly Step[] = [
   {
     title: 'Pick a command',
-    body: 'Choose one from the feed, or open any stock in the deck.',
+    body: (
+      <>
+        From the <Key>feed</Key>, or any stock in the deck.
+      </>
+    ),
     Art: PickArt,
   },
   {
     title: 'Review the order',
-    body: 'The best token, the shares you get after fees and the safety check, on one screen.',
+    body: (
+      <>
+        <Key>Best token</Key>, shares after fees and the <Key>safety check</Key> on one screen.
+      </>
+    ),
     Art: ReviewArt,
   },
   {
     title: 'Sign in your wallet',
-    body: 'You approve; Reiy sends the trade and shows it on Solscan.',
+    body: (
+      <>
+        You approve; it lands on <Key>Solana</Key>, linked on Solscan.
+      </>
+    ),
     Art: SignArt,
   },
 ];
