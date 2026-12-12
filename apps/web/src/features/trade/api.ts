@@ -84,6 +84,8 @@ export type TradeRequest =
       side?: TradeSide;
       /** Sells: the held balance as a decimal string (display and validation only), if known. */
       balance?: string | null;
+      /** Sells: what the whole held balance cost, in USD, for the estimated profit or loss. */
+      costBasisUsd?: number | null;
     };
 
 export type TradeSide = 'buy' | 'sell';

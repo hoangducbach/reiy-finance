@@ -25,6 +25,7 @@ import { FeedStatus } from '@/features/commands/components/feed-status';
 import { useCommandFeed, type UseCommandFeedOptions } from '@/features/commands/hooks';
 import { isTradableAsset, type TradeRequest } from '@/features/trade/api';
 import { TradeDialog } from '@/features/trade/components/trade-dialog';
+import { costBasisOf } from '@/features/trade/pnl';
 import { useTradeFlow } from '@/features/trade/use-trade-flow';
 import { useWalletSession } from '@/features/wallet/wallet-session';
 import { cn } from '@/lib/utils';
@@ -171,6 +172,7 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
         kind: 'asset',
         side,
         balance: side === 'sell' ? row.balance : null,
+        costBasisUsd: side === 'sell' ? costBasisOf(row.valueUsd, row.unrealizedPnlUsd) : null,
         assetId: row.assetId,
         assetName: row.name,
         assetImage: row.image,

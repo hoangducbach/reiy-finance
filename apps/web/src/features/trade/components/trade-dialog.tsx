@@ -25,6 +25,8 @@ import { SignatureLink } from '../toasts';
 import { EXPIRY_MARGIN_MS, expiryMs, type TradeFlow } from '../use-trade-flow';
 import { AmountForm } from './amount-form';
 import { SellAmountForm } from './sell-amount-form';
+import { rawToDecimal, USDC_DECIMALS } from '../amount';
+import { estimateSellPnl } from '../pnl';
 import { TokenCoinSlot } from './token-coin-slot';
 import { TradeConfirmation } from './trade-confirmation';
 
@@ -221,6 +223,16 @@ function TradeDialogBody({
             assetImage={assetImage}
             expiresAtMs={expireAt === null ? null : expireAt - EXPIRY_MARGIN_MS}
             expired={state.status === 'expired'}
+            sellPnl={
+              side === 'sell' && state.request.kind === 'asset'
+                ? estimateSellPnl({
+                    proceedsUsd: Number(rawToDecimal(quote.outAmount, USDC_DECIMALS)),
+                    soldShares: quote.chosen.shares,
+                    balance: state.request.balance,
+                    costBasisUsd: state.request.costBasisUsd,
+                  })
+                : null
+            }
           />
           {state.status === 'confirming' && state.notice ? <Notice view={state.notice} /> : null}
           {state.status === 'expired' ? (

@@ -1,14 +1,15 @@
 'use client';
 
-import { Fuel, Info, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Fuel, Info, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { FROSTED_PANEL, GlassControl } from '@/components/glass';
 import { AssetTokenLogo } from '@/features/assets/components/asset-token-logo';
 import { describeSafety, type SafetyTone } from '@/features/assets/safety-text';
 import { useNow } from '@/hooks/use-now';
-import { formatTokenAmount } from '@/lib/format';
+import { formatPct, formatTokenAmount, formatUsd } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { rawToDecimal, USDC_DECIMALS } from '../amount';
 import type { PreparedAlternative, TradeQuote, TradeSide } from '../api';
+import type { SellPnl } from '../pnl';
 import { TickerText } from './ticker-text';
 import { TokenCoinSlot } from './token-coin-slot';
 
@@ -28,6 +29,8 @@ export interface TradeConfirmationProps {
   /** Epoch ms when the quote stops being signable; `null` hides the countdown. */
   expiresAtMs: number | null;
   expired: boolean;
+  /** Sells: estimated profit or loss against the average cost, when the cost is known. */
+  sellPnl?: SellPnl | null;
 }
 
 /**
@@ -42,6 +45,7 @@ export function TradeConfirmation({
   assetImage = null,
   expiresAtMs,
   expired,
+  sellPnl = null,
 }: TradeConfirmationProps) {
   const { chosen } = quote;
   const shares = formatTokenAmount(chosen.shares);
@@ -93,6 +97,15 @@ export function TradeConfirmation({
               <span className="text-xs text-muted-foreground">{assetName} shares</span>
             ) : null}
           </dd>
+          {side === 'sell' && sellPnl ? (
+            <>
+              <dt className="text-sm text-muted-foreground">Est. profit / loss</dt>
+              <dd className="flex flex-col items-end gap-0.5 text-right">
+                <SignedPnl pnl={sellPnl} />
+                <span className="text-xs text-muted-foreground">vs your average cost</span>
+              </dd>
+            </>
+          ) : null}
         </dl>
       </div>
 
@@ -209,4 +222,26 @@ function Countdown({ expiresAtMs, expired }: { expiresAtMs: number; expired: boo
       ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
       : `${seconds} s`;
   return <span>Price held for {label}</span>;
+}
+
+/** Profit green, loss red, with an arrow and a sign: never colour alone. */
+function SignedPnl({ pnl }: { pnl: SellPnl }) {
+  const up = pnl.usd > 0.005;
+  const down = pnl.usd < -0.005;
+  const Icon = down ? ArrowDownRight : ArrowUpRight;
+  return (
+    <span
+      data-testid="sell-pnl"
+      className={cn(
+        'inline-flex items-center gap-1 text-base tabular-nums',
+        up && 'text-positive',
+        down && 'text-negative',
+        !up && !down && 'text-foreground',
+      )}
+    >
+      {up || down ? <Icon aria-hidden="true" className="size-4" /> : null}
+      {up ? '+' : ''}
+      {formatUsd(pnl.usd)} ({formatPct(pnl.pct)})
+    </span>
+  );
 }

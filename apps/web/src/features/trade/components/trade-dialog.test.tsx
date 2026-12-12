@@ -437,6 +437,8 @@ describe('TradeDialog', () => {
       kind: 'asset',
       side: 'sell',
       balance: '2',
+      // 2 shares that cost $1,000: selling 0.5 for $297 against a $250 cost.
+      costBasisUsd: 1000,
       assetId: 'sp500-tokenized-etf',
       assetName: 'S&P 500 ETF',
       assetImage: null,
@@ -456,6 +458,7 @@ describe('TradeDialog', () => {
     expect(screen.getByText('0.5 SPYX')).toBeTruthy();
     expect(screen.getByText('297 USDC')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Change amount' })).toBeTruthy();
+    expect(screen.getByTestId('sell-pnl').textContent).toBe('+$47.00 (+18.8%)');
   });
 
   it('does not let a holding sell exceed the balance', async () => {

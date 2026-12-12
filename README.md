@@ -275,8 +275,8 @@ All variables are documented in [`.env.example`](.env.example).
 
 | Command            | What it runs                                                                | Result (11 Dec 2026)   |
 | ------------------ | --------------------------------------------------------------------------- | ---------------------- |
-| `npm run check`    | ESLint, Prettier, `tsc` for every workspace, Vitest                         | 116 files, 1,691 tests |
-| `npm test`         | Vitest only: unit and component tests with fakes, no network                | 1,691 tests            |
+| `npm run check`    | ESLint, Prettier, `tsc` for every workspace, Vitest                         | 116 files, 1,696 tests |
+| `npm test`         | Vitest only: unit and component tests with fakes, no network                | 1,696 tests            |
 | `npm run test:e2e` | Production Docker image against mocked CoinGecko, Jupiter, Marketstack, RPC | 12 files, 185 tests    |
 
 Behind a TLS-intercepting proxy, pass its CA to the Docker build:
