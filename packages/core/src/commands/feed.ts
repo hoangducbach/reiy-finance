@@ -1,4 +1,4 @@
-import { MAX_FEED_COMMANDS, MIN_DISPLAY_MS } from './constants.js';
+import { DEFAULT_BUY_THRESHOLDS, MAX_FEED_COMMANDS, MIN_DISPLAY_MS } from './constants.js';
 import {
   bestDisplayToken,
   buildCommand,
@@ -63,6 +63,7 @@ interface Candidate {
 export function evaluateCommandFeed(input: CommandFeedInput): CommandFeedResult {
   const { assets, session, now, previous } = input;
   const holdings = input.holdings ?? [];
+  const buyThresholds = input.buyThresholds ?? DEFAULT_BUY_THRESHOLDS;
   const updatedAt = new Date(now).toISOString();
   const assetsById = new Map(assets.map((asset) => [asset.assetId, asset]));
   const heldMints = new Set(holdings.map((holding) => holding.mint));
@@ -81,7 +82,7 @@ export function evaluateCommandFeed(input: CommandFeedInput): CommandFeedResult 
     previousById.set(prev.id, entry);
     const asset = assetsById.get(prev.assetId);
     const token = findToken(asset, prev.token.mint);
-    const validity = isCommandStillValid(prev, asset, session, holdings);
+    const validity = isCommandStillValid(prev, asset, session, holdings, buyThresholds);
     if (validity.valid && asset !== undefined && token !== null) {
       const fresh = build(prev.type, asset, token, holdings, session, updatedAt);
       candidates.set(prev.id, {
@@ -108,7 +109,7 @@ export function evaluateCommandFeed(input: CommandFeedInput): CommandFeedResult 
   const hasCommand = (type: CommandType, assetId: string): boolean =>
     [...candidates.values()].some((c) => c.command.type === type && c.command.assetId === assetId);
   const enters = (type: CommandType, asset: AssetSnapshot, mint: string): boolean =>
-    evaluateTrigger(type, asset, mint, session, holdings, 'enter').valid;
+    evaluateTrigger(type, asset, mint, session, holdings, 'enter', buyThresholds).valid;
 
   for (const asset of assets) {
     for (const token of asset.tokens) {

@@ -105,6 +105,7 @@ describe('loadServerConfig', () => {
         finnhubBaseUrl: 'https://finnhub.example.com/api/v1',
         commercialApiKey: SECRETS.COMMERCIAL_TRADFI_API_KEY,
       },
+      commands: { buyEnterDiscountPct: 0.8 },
     });
   });
 
@@ -462,6 +463,24 @@ describe('loadServerConfig', () => {
         }),
       );
       expect(error.issues.map((issue) => issue.variable)).toEqual(['KV_REST_API_URL']);
+    });
+  });
+
+  describe('buy entry threshold', () => {
+    it('defaults to the spec value', () => {
+      expect(loadServerConfig(validEnv()).commands?.buyEnterDiscountPct).toBe(0.8);
+    });
+
+    it('accepts a percent between 0.05 and 5', () => {
+      expect(
+        loadServerConfig(validEnv({ BUY_ENTER_DISCOUNT_PCT: '0.25' })).commands
+          ?.buyEnterDiscountPct,
+      ).toBe(0.25);
+    });
+
+    it.each(['0', '0.01', '6', 'abc', '-1'])('rejects %j', (value) => {
+      const error = loadError(validEnv({ BUY_ENTER_DISCOUNT_PCT: value }));
+      expect(error.issues.map((issue) => issue.variable)).toContain('BUY_ENTER_DISCOUNT_PCT');
     });
   });
 

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { MIN_RESERVE_USD } from './constants.js';
+import { buyThresholdsFor, MIN_RESERVE_USD } from './constants.js';
 import { asset, NVDAON, NVDAX, NVIDIA_IMAGE, pausedReport, token } from './test-support.js';
 import {
   bestDisplayToken,
   buildCommand,
   commandId,
+  evaluateTrigger,
   isCommandStillValid,
   premiumPct,
 } from './triggers.js';
@@ -275,5 +276,29 @@ describe('buildCommand', () => {
     expect(commandFor('safety_alert', unknown).title).toBe(
       'NVDAx failed the safety check — trading is blocked',
     );
+  });
+});
+
+describe('configurable buy thresholds', () => {
+  const at = (priceUsd: number) => asset({ tokens: [token({ mint: NVDAX, priceUsd })] });
+
+  it('keeps the spec default and scales the exit with a configured entry', () => {
+    expect(buyThresholdsFor(undefined)).toEqual({ enterPct: 0.8, exitPct: 0.5 });
+    expect(buyThresholdsFor(0)).toEqual({ enterPct: 0.8, exitPct: 0.5 });
+    expect(buyThresholdsFor(0.25)).toEqual({ enterPct: 0.25, exitPct: 0.1563 });
+  });
+
+  it('enters and stays at a lower threshold', () => {
+    const low = buyThresholdsFor(0.25);
+    // 0.3% below a $100 close.
+    expect(
+      evaluateTrigger('buy_below_reference', at(99.7), NVDAX, 'CLOSED', [], 'enter').valid,
+    ).toBe(false);
+    expect(
+      evaluateTrigger('buy_below_reference', at(99.7), NVDAX, 'CLOSED', [], 'enter', low).valid,
+    ).toBe(true);
+    const shown = commandFor('buy_below_reference', at(99.7));
+    expect(isCommandStillValid(shown, at(99.8), 'CLOSED', [], low).valid).toBe(true);
+    expect(isCommandStillValid(shown, at(99.9), 'CLOSED', [], low).valid).toBe(false);
   });
 });

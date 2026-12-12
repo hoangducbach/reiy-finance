@@ -7,6 +7,7 @@ import {
   evaluateCommandFeed,
 } from '@reiy/core';
 import type {
+  BuyThresholds,
   AssetSnapshot,
   Command,
   CommandFeedState,
@@ -168,6 +169,8 @@ export interface CommandHubOptions {
   demo?: { settings: DemoAssetSettings; safetyHub: Pick<SafetyHub, 'subscribe'> };
   settings?: Partial<CommandHubSettings>;
   log?: (message: string) => void;
+  /** Buy entry and exit thresholds (BUY_ENTER_DISCOUNT_PCT); the spec's defaults when absent. */
+  buyThresholds?: BuyThresholds;
 }
 
 interface Registration {
@@ -314,6 +317,7 @@ export function createCommandHub(options: CommandHubOptions): CommandHub {
       now: nowMs,
       previous: feed.state,
       featuredAssetIds,
+      ...(options.buyThresholds && { buyThresholds: options.buyThresholds }),
     });
     feed.state = result.state;
     feed.commands = result.commands;

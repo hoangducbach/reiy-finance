@@ -6,6 +6,7 @@ import {
   chooseBestQuote,
   explainChoice,
   findToken,
+  buyThresholdsFor,
   isCommandStillValid,
   resolveIssuer,
 } from '@reiy/core';
@@ -47,7 +48,9 @@ import { toWatchlistAsset } from './watchlist';
 export type CommandPrepareDeps = Pick<
   ServerDeps,
   'coingecko' | 'jupiter' | 'solana' | 'referencePrice' | 'now'
->;
+> &
+  // The feed's buy thresholds, so a re-check uses the same exit as the hub that showed it.
+  Partial<Pick<ServerDeps, 'config'>>;
 
 /** `null` when no hub runs in this process (tests, cold start). */
 export type CommandAssetSource = () => Pick<CommandHub, 'peekAsset'> | null;
@@ -431,7 +434,13 @@ export async function handleCommandPrepare(
     updatedAt: new Date(deps.now()).toISOString(),
     ...(pnlPct !== null && { pnlPct }),
   });
-  const validity = isCommandStillValid(command, asset, view.session, holdings);
+  const validity = isCommandStillValid(
+    command,
+    asset,
+    view.session,
+    holdings,
+    buyThresholdsFor(deps.config?.commands?.buyEnterDiscountPct),
+  );
   if (!validity.valid) {
     // A take-profit without a known PnL would show a made-up number in its title.
     const unknownPnl = parsed.type === 'take_profit' && pnlPct === null;

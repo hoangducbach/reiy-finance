@@ -1,3 +1,4 @@
+import type { BuyThresholds } from './constants.js';
 import type { MarketSessionState, TokenSafetyReport } from '../types.js';
 
 /** Command Feed types (spec §8, `apps/web/API.md` "Commands (Command Feed)"). */
@@ -170,6 +171,8 @@ export interface CommandFeedInput {
    * the live pause demo is always on screen. Triggers, hysteresis and safety are unchanged.
    */
   featuredAssetIds?: readonly string[];
+  /** Buy entry and exit thresholds; the spec's 0.8 % / 0.5 % when absent. */
+  buyThresholds?: BuyThresholds;
 }
 
 export interface CommandFeedResult {

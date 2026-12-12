@@ -1,3 +1,4 @@
+import { buyThresholdsFor } from '@reiy/core';
 import { createDailyCloseHistory } from '@reiy/reference-price';
 import { inspectRwaMintSafetyMany } from '@reiy/solana';
 import { getServerDeps } from '@/server/deps';
@@ -39,6 +40,7 @@ export function getCommandHub(): CommandHub {
     safetyHub: getSafetyHub(),
     inspectSafetyMany: (mints) => inspectRwaMintSafetyMany(deps.solana, mints, deps.now),
     now: deps.now,
+    buyThresholds: buyThresholdsFor(deps.config.commands?.buyEnterDiscountPct),
     ...(dailyCloses !== null && {
       premiumHistory: createPremiumHistoryLoader({
         coingecko: deps.coingecko,

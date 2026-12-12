@@ -1,13 +1,13 @@
 import type { MarketSessionState } from '../types.js';
 import {
-  BUY_ENTER_DISCOUNT_PCT,
-  BUY_EXIT_DISCOUNT_PCT,
+  DEFAULT_BUY_THRESHOLDS,
   MIN_RESERVE_USD,
   OFF_HOURS_ENTER_PCT,
   OFF_HOURS_EXIT_PCT,
   SUGGESTED_BUY_USD,
   TAKE_PROFIT_PCT,
 } from './constants.js';
+import type { BuyThresholds } from './constants.js';
 import { discountConfidence } from './confidence.js';
 import { estimateBuyImpactPct, maxSizeForImpactUsd } from './sizing.js';
 import {
@@ -110,8 +110,17 @@ export function isCommandStillValid(
   freshAsset: AssetSnapshot | null | undefined,
   session: MarketSessionState,
   holdings: readonly HoldingSnapshot[] = [],
+  buyThresholds: BuyThresholds = DEFAULT_BUY_THRESHOLDS,
 ): CommandValidity {
-  return evaluateTrigger(command.type, freshAsset, command.token.mint, session, holdings, 'exit');
+  return evaluateTrigger(
+    command.type,
+    freshAsset,
+    command.token.mint,
+    session,
+    holdings,
+    'exit',
+    buyThresholds,
+  );
 }
 
 /** Whether the trigger of `type` holds for one token of an asset. */
@@ -122,6 +131,7 @@ export function evaluateTrigger(
   session: MarketSessionState,
   holdings: readonly HoldingSnapshot[],
   mode: TriggerMode,
+  buyThresholds: BuyThresholds = DEFAULT_BUY_THRESHOLDS,
 ): CommandValidity {
   const token = findToken(asset, mint);
   if (asset == null || token === null) return stale('TOKEN_MISSING');
@@ -148,7 +158,7 @@ export function evaluateTrigger(
   if (premium === null) return stale('NO_REFERENCE');
 
   if (type === 'buy_below_reference') {
-    const threshold = mode === 'enter' ? BUY_ENTER_DISCOUNT_PCT : BUY_EXIT_DISCOUNT_PCT;
+    const threshold = mode === 'enter' ? buyThresholds.enterPct : buyThresholds.exitPct;
     return reaches(-premium, threshold) ? { valid: true } : stale('TRIGGER_GONE');
   }
 

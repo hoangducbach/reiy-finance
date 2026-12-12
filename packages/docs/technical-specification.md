@@ -551,6 +551,11 @@ CoinGecko Long Tail Consumer Apps brief: a clear answer without jargon or ten-ta
 | `safety_alert`          | A watchlist token's safety report has `canTrade: false` (paused mint or multiplier window), in every session                                                                                                      | "{token} is paused by its issuer — trading is blocked" / "{token} is changing its share multiplier — trading resumes at {time}" | `view` (explains why)               |
 | `take_profit` (stretch) | With a connected wallet: unrealized PnL of a held RWA token ≥ 5%, in every session                                                                                                                                | "You are up {pct}% on {name} — sell half?"                                                                                      | `sell` 50%                          |
 
+Thresholds. The buy entry is configurable with `BUY_ENTER_DISCOUNT_PCT` (0.05–5, default 0.8);
+the exit keeps the same proportion (0.8 → 0.5, so 0.25 → 0.1563). The hub and `prepare` use the
+same values, so a re-check never contradicts the feed. Lowering it only lets smaller real
+discounts through: every number a command shows is still measured data.
+
 Sessions. The reference is the NYSE previous close (Marketstack end-of-day): outside the regular
 session it is the latest real price of the stock, but during the regular session the stock trades
 live and Reiy has no live price, so a gap to yesterday's close mostly means the stock itself moved

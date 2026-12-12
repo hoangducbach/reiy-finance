@@ -63,6 +63,14 @@ export interface ServerConfig {
     readonly finnhubBaseUrl: string;
     readonly commercialApiKey?: string;
   };
+  /** Command Feed tuning. Always set by `loadServerConfig`; optional for hand-built configs. */
+  readonly commands?: {
+    /**
+     * BUY_ENTER_DISCOUNT_PCT: how far below the NYSE close a token must trade for a buy command,
+     * in percent (default 0.8, spec §8.1). The exit threshold scales with it.
+     */
+    readonly buyEnterDiscountPct: number;
+  };
   /**
    * Hackathon devnet demo (DEMO_ASSET_MINT). Undefined unless DEMO_ASSET_MINT is set. Adds one
    * clearly labelled devnet asset to the Command Feed so the team can pause its own mint live.
@@ -127,6 +135,14 @@ const referralFeeBps = z
   .regex(/^\d+$/)
   .transform(Number)
   .pipe(z.number().int().min(JUPITER_REFERRAL_FEE_BPS_MIN).max(JUPITER_REFERRAL_FEE_BPS_MAX));
+/** Spec §8.1 default; BUY_ENTER_DISCOUNT_PCT may lower or raise it within these bounds. */
+export const BUY_ENTER_DISCOUNT_DEFAULT_PCT = 0.8;
+const buyEnterSchema = z
+  .string()
+  .regex(/^\d+(\.\d+)?$/)
+  .transform(Number)
+  .pipe(z.number().min(0.05).max(5));
+
 const positiveUsd = z
   .string()
   .regex(/^\d+(\.\d+)?$/)
@@ -206,6 +222,16 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
         `must be an integer of at least ${SOLANA_SAFETY_POLL_MIN_MS} (milliseconds)`,
       )
     : SOLANA_SAFETY_POLL_DEFAULT_MS;
+
+  const buyEnterRaw = read('BUY_ENTER_DISCOUNT_PCT');
+  const buyEnterDiscountPct = buyEnterRaw
+    ? (parse(
+        'BUY_ENTER_DISCOUNT_PCT',
+        buyEnterSchema,
+        buyEnterRaw,
+        'must be a percent between 0.05 and 5, such as 0.8',
+      ) ?? BUY_ENTER_DISCOUNT_DEFAULT_PCT)
+    : BUY_ENTER_DISCOUNT_DEFAULT_PCT;
 
   // CoinGecko: the pro key wins over the demo key.
   const proKey = read('COINGECKO_PRO_API_KEY');
@@ -413,6 +439,7 @@ export function loadServerConfig(env: ServerEnv = process.env): ServerConfig {
       finnhubBaseUrl: stripTrailingSlash(finnhubBaseUrl),
       ...(commercialApiKey !== undefined && { commercialApiKey }),
     },
+    commands: { buyEnterDiscountPct },
     ...(demo !== undefined && { demo }),
   };
   return deepFreeze(config);
