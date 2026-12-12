@@ -55,9 +55,26 @@ export function marketstackHistoryFailureKey(apiKey: string): string {
   return `ref:marketstack:eod-history:failed:${fingerprint}`;
 }
 
+/** After a transient failure (network, 5xx, per-second rate limit): retry after this long. */
+export const MARKETSTACK_HISTORY_TRANSIENT_RETRY_SECONDS = 15 * 60;
+/** Lifetime of the cross-instance "loading" lock; a crashed loader frees it by expiry. */
+export const MARKETSTACK_HISTORY_LOCK_SECONDS = 30;
+/** How long another instance waits for the lock holder to fill the cache. */
+export const MARKETSTACK_HISTORY_LOCK_WAIT_MS = 15_000;
+const LOCK_POLL_MS = 1_000;
+
+/** Marketstack error codes that will not clear before the next cycle: quota, plan or key. */
+const LASTING_ERROR =
+  /usage_limit_reached|function_access_restricted|invalid_access_key|missing_access_key|inactive_user|https_access_restricted/;
+
+export const marketstackHistoryLockKey = (apiKey: string): string =>
+  `${marketstackHistoryFailureKey(apiKey)}:loading`;
+
 export interface MarketstackHistoryOptions {
   apiKey: string;
   cache: Cache;
+  /** Waits between lock polls; injected so tests do not sleep. */
+  wait?: (ms: number) => Promise<void>;
   /** Defaults to {@link MARKETSTACK_BASE_URL}. */
   baseUrl?: string;
   fetch?: typeof fetch;
@@ -89,6 +106,9 @@ export function createMarketstackHistory(options: MarketstackHistoryOptions): Da
   const fetchImpl = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   const now = options.now ?? (() => new Date());
   const failureKey = marketstackHistoryFailureKey(apiKey);
+  const lockKey = marketstackHistoryLockKey(apiKey);
+  const wait =
+    options.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const eodUrl = `${(options.baseUrl ?? MARKETSTACK_BASE_URL).replace(/\/+$/, '')}/eod`;
   const redact = (text: string): string => text.split(apiKey).join('[redacted]');
   /** Requests in flight, by symbol: concurrent callers share one request. */
@@ -158,10 +178,50 @@ export function createMarketstackHistory(options: MarketstackHistoryOptions): Da
     return series;
   }
 
+  /**
+   * How long a failure blocks new requests: a quota, plan or key error until the next end-of-day
+   * bar (retrying would only spend requests), anything else 15 minutes (a timeout or a 5xx must
+   * not cost a whole weekend of confidence).
+   */
+  function failureTtlSeconds(error: unknown): number {
+    const lasting =
+      error instanceof UpstreamError &&
+      (error.status === 401 || error.status === 403 || LASTING_ERROR.test(error.message));
+    return lasting
+      ? ttlSeconds()
+      : Math.min(ttlSeconds(), MARKETSTACK_HISTORY_TRANSIENT_RETRY_SECONDS);
+  }
+
+  async function readCached(symbols: readonly string[]) {
+    const found = new Map<string, ReferenceClose[]>();
+    for (const symbol of symbols) {
+      const cached = await cache.get<ReferenceClose[]>(marketstackHistoryCacheKey(symbol));
+      if (cached !== null) found.set(symbol, cached);
+    }
+    return found;
+  }
+
+  /**
+   * Another server instance holds the loading lock: wait for it to fill the cache instead of
+   * spending the same requests again (Marketstack counts every ticker as one request).
+   */
+  async function awaitOtherLoader(symbols: readonly string[]) {
+    for (let waited = 0; waited < MARKETSTACK_HISTORY_LOCK_WAIT_MS; waited += LOCK_POLL_MS) {
+      await wait(LOCK_POLL_MS);
+      const found = await readCached(symbols);
+      if (found.size === symbols.length) return found;
+      if ((await cache.get<boolean>(lockKey)) === null) break;
+    }
+    throw new UpstreamError(SERVICE, null, 'eod history is being loaded by another instance');
+  }
+
   async function load(symbols: readonly string[]): Promise<Map<string, ReferenceClose[]>> {
     if ((await cache.get<boolean>(failureKey)) !== null) {
       throw new UpstreamError(SERVICE, null, 'eod history failed earlier today; not retried');
     }
+    // Best effort, not atomic: it narrows the window in which two instances both fetch.
+    if ((await cache.get<boolean>(lockKey)) !== null) return awaitOtherLoader(symbols);
+    await cache.set(lockKey, true, MARKETSTACK_HISTORY_LOCK_SECONDS);
     try {
       const series = await fetchSeries(symbols);
       const ttl = ttlSeconds();
@@ -172,8 +232,10 @@ export function createMarketstackHistory(options: MarketstackHistoryOptions): Da
       );
       return series;
     } catch (error) {
-      await cache.set(failureKey, true, ttlSeconds());
+      await cache.set(failureKey, true, failureTtlSeconds(error));
       throw error;
+    } finally {
+      await cache.del(lockKey);
     }
   }
 

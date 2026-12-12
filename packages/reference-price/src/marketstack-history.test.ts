@@ -5,6 +5,8 @@ import { createDailyCloseHistory } from './factory.js';
 import {
   createMarketstackHistory,
   marketstackHistoryFailureKey,
+  marketstackHistoryLockKey,
+  MARKETSTACK_HISTORY_TRANSIENT_RETRY_SECONDS,
   marketstackHistoryCacheKey,
 } from './marketstack-history.js';
 
@@ -144,6 +146,55 @@ describe('createMarketstackHistory', () => {
     expect(closes.get('NVDA')?.length).toBeGreaterThan(0);
     // The fingerprint names the key without revealing it.
     expect(marketstackHistoryFailureKey('old-key')).not.toContain('old-key');
+  });
+
+  it('retries 15 minutes after a transient failure, not a whole cycle', async () => {
+    const { history, cache } = setup(() => jsonResponse({ error: { code: 'server_error' } }, 500));
+    await expect(history.getDailyCloses(['NVDA'])).rejects.toBeInstanceOf(UpstreamError);
+    expect(cache.store.get(marketstackHistoryFailureKey(API_KEY))?.ttl).toBe(
+      MARKETSTACK_HISTORY_TRANSIENT_RETRY_SECONDS,
+    );
+    // The lock is released whatever happened.
+    expect(cache.store.has(marketstackHistoryLockKey(API_KEY))).toBe(false);
+  });
+
+  it('waits for another instance that holds the loading lock instead of fetching again', async () => {
+    const cache = new FakeCache();
+    await cache.set(marketstackHistoryLockKey(API_KEY), true, 30);
+    const fetchMock = vi.fn(async () => jsonResponse(SERIES));
+    const closes = [{ date: '2026-12-08', closeUsd: 181.25 }];
+    let polls = 0;
+    const history = createMarketstackHistory({
+      apiKey: API_KEY,
+      cache,
+      fetch: fetchMock as unknown as typeof fetch,
+      now: () => NOW,
+      // The other instance fills the cache while this one waits.
+      wait: async () => {
+        polls += 1;
+        if (polls === 2) await cache.set(marketstackHistoryCacheKey('NVDA'), closes, 60);
+      },
+    });
+
+    expect((await history.getDailyCloses(['NVDA'])).get('NVDA')).toEqual(closes);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('gives up waiting on a stuck lock without fetching or marking a failure', async () => {
+    const cache = new FakeCache();
+    await cache.set(marketstackHistoryLockKey(API_KEY), true, 30);
+    const fetchMock = vi.fn(async () => jsonResponse(SERIES));
+    const history = createMarketstackHistory({
+      apiKey: API_KEY,
+      cache,
+      fetch: fetchMock as unknown as typeof fetch,
+      now: () => NOW,
+      wait: async () => {},
+    });
+
+    await expect(history.getDailyCloses(['NVDA'])).rejects.toBeInstanceOf(UpstreamError);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(cache.store.has(marketstackHistoryFailureKey(API_KEY))).toBe(false);
   });
 
   it('rejects an unexpected shape without caching it', async () => {

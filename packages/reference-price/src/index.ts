@@ -33,6 +33,8 @@ export {
   createMarketstackHistory,
   MARKETSTACK_HISTORY_DAYS,
   marketstackHistoryFailureKey,
+  marketstackHistoryLockKey,
+  MARKETSTACK_HISTORY_TRANSIENT_RETRY_SECONDS,
   MARKETSTACK_HISTORY_MAX_SYMBOLS,
   marketstackHistoryCacheKey,
 } from './marketstack-history.js';

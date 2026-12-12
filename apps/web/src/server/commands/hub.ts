@@ -73,7 +73,8 @@ export const COMMAND_HUB_DEFAULTS: Readonly<CommandHubSettings> = Object.freeze(
   debounceMs: 250,
   readyTimeoutMs: 5_000,
   maxLiveSafety: 40,
-  historyRetryMs: 60 * 60_000,
+  // Matches the Marketstack transient-failure block, so a timeout costs 15 minutes, not an hour.
+  historyRetryMs: 15 * 60_000,
   maxWalletOverlays: 200,
   watchlistLeaseMs: 60_000,
 });

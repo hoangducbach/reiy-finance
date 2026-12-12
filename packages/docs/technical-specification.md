@@ -642,7 +642,7 @@ It sizes an order; the Jupiter quote at `prepare` stays the number the user sign
 
 **Confidence (`confidence`).** How unusual today's discount is against the token's own history:
 
-- Data, loaded once per UTC day per token with a reserve ≥ $25,000 (`historyRetryMs`, 1 h, after
+- Data, loaded once per UTC day per token with a reserve ≥ $25,000 (`historyRetryMs`, 15 min, after
   a failure), never per tick:
   - token closes: GeckoTerminal daily OHLCV of the token's deepest pool by `reserve_in_usd`
     (`GET /onchain/networks/solana/tokens/{mint}/pools`, then
@@ -685,6 +685,14 @@ quota. So the history is opt-in: `MARKETSTACK_HISTORY=true` turns it on, and the
 leaves `confidence` null. Turn it on only with a paid Marketstack plan. Note that the reference
 closes of §6.2 alone already exceed the free plan's 100 requests a month at about 20 tickers. A
 restart with the in-memory cache (no Upstash) re-reads history once.
+
+Failures and concurrency. A failed history request blocks new ones in the shared cache, keyed by
+an 8-character SHA-256 fingerprint of the API key: until the next end-of-day bar for a quota, plan
+or key error (`usage_limit_reached`, `function_access_restricted`, 401/403), 15 minutes for
+anything else (timeout, 5xx, per-second rate limit). One instance at a time loads: it holds a
+30 s loading lock in the cache, and other instances wait up to 15 s for the cached series instead
+of spending the same requests. The lock is best effort (read then write), so it narrows rather
+than closes the window for a duplicate request.
 
 Needs live confirmation (checked only against docs.coingecko.com, the Marketstack docs and the
 keyless public API, which refuses `/tokens/{mint}/pools` without a key):
