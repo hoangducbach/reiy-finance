@@ -5,6 +5,7 @@ import { Suspense } from 'react';
 import { HeroCta } from '@/components/landing/hero-cta';
 import { HeroFlip } from '@/components/landing/hero-flip';
 import { COMMANDS_ANCHOR_ID } from '@/components/landing/scroll-to-commands';
+import { LandingSmoothScroll } from '@/components/landing/smooth-scroll';
 import { SectionLabel } from '@/components/section-label';
 import { SiteFooter } from '@/components/site-footer';
 import { SiteHeader } from '@/components/site-header';
@@ -35,7 +36,7 @@ export default function Home() {
     <div className="flex min-h-dvh flex-col bg-background font-sans">
       <SiteHeader />
       <main className="flex-1">
-        <section className="relative isolate overflow-hidden">
+        <section data-snap-section="" className="relative isolate overflow-hidden">
           <HeroAtmosphere />
           {/* The header is fixed and transparent here, so the hero starts under it (pt-16 = its height). */}
           <div className="mx-auto flex w-full max-w-3xl flex-col items-center px-5 pt-26 text-center md:px-8 md:pt-32">
@@ -56,6 +57,7 @@ export default function Home() {
             the "See commands" and "Start with $10" links. */}
         <div
           id={COMMANDS_ANCHOR_ID}
+          data-snap-section=""
           tabIndex={-1}
           className="mx-auto w-full max-w-3xl scroll-mt-16 px-5 pb-8 outline-none md:px-8"
         >
@@ -77,12 +79,22 @@ export default function Home() {
           </div>
         </div>
 
-        <WhyReiy />
-        <DecodeSection />
-        <HowItWorks />
-        <FinalCta />
+        {/* Scroll settles on these when it stops near one (LandingSmoothScroll). */}
+        <div data-snap-section="">
+          <WhyReiy />
+        </div>
+        <div data-snap-section="">
+          <DecodeSection />
+        </div>
+        <div data-snap-section="">
+          <HowItWorks />
+        </div>
+        <div data-snap-section="">
+          <FinalCta />
+        </div>
       </main>
       <SiteFooter />
+      <LandingSmoothScroll />
     </div>
   );
 }
