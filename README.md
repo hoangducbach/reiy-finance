@@ -57,14 +57,15 @@ One stock has several tokens on Solana. NVIDIA, for example, has xStocks `NVDAx`
 
 Reiy answers all three on one screen:
 
-| Feature           | What happens                                                                                           |
-| ----------------- | ------------------------------------------------------------------------------------------------------ |
-| Command Feed      | Up to 5 commands such as _"Buy S&P 500 ETF 1.0% below the NYSE close of Dec 8, through SPYx"_          |
-| Best token        | Quotes the top two tokens of the stock for the same USDC amount and picks the one with the most shares |
-| Token-2022 safety | Decodes the mint before every quote, prepare and Blink; blocks paused mints and multiplier changes     |
-| Gasless trades    | Jupiter Swap API v2 `/order` and `/execute`; a USDC-only wallet can trade about $10 or more            |
-| Share and Blinks  | Share any listed stock to X or Telegram; the link unfurls into a buy Blink with $25, $100 and $500     |
-| Command Deck      | Commands view, a Markets table of 20 assets and a 3D Globe of stocks at their headquarters             |
+| Feature           | What happens                                                                                                            |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Command Feed      | Up to 5 commands such as _"Buy S&P 500 ETF 1.0% below the NYSE close of Dec 8, through SPYx"_                           |
+| Best token        | Quotes the top two tokens of the stock for the same USDC amount and picks the one with the most shares                  |
+| Token-2022 safety | Decodes the mint before every quote, prepare and Blink; blocks paused mints and multiplier changes                      |
+| Gasless trades    | Jupiter Swap API v2 `/order` and `/execute`; a USDC-only wallet can trade about $10 or more                             |
+| Share and Blinks  | Share any listed stock to X or Telegram; the link unfurls into a buy Blink with $25, $100 and $500                      |
+| Command Deck      | Commands view, a Markets table of 20 assets and a 3D Globe of stocks at their headquarters                              |
+| Holdings          | Every position with balance, live price, value, PnL, gap to the close and safety; Buy more or Sell 25 / 50 / 75 % / Max |
 
 Commands come from fixed, deterministic rules over measured data. There is no AI in the
 decision, and Reiy never trades on its own: the user always signs.
@@ -274,8 +275,8 @@ All variables are documented in [`.env.example`](.env.example).
 
 | Command            | What it runs                                                                | Result (11 Dec 2026)   |
 | ------------------ | --------------------------------------------------------------------------- | ---------------------- |
-| `npm run check`    | ESLint, Prettier, `tsc` for every workspace, Vitest                         | 116 files, 1,668 tests |
-| `npm test`         | Vitest only: unit and component tests with fakes, no network                | 1,668 tests            |
+| `npm run check`    | ESLint, Prettier, `tsc` for every workspace, Vitest                         | 116 files, 1,680 tests |
+| `npm test`         | Vitest only: unit and component tests with fakes, no network                | 1,680 tests            |
 | `npm run test:e2e` | Production Docker image against mocked CoinGecko, Jupiter, Marketstack, RPC | 12 files, 185 tests    |
 
 Behind a TLS-intercepting proxy, pass its CA to the Docker build:

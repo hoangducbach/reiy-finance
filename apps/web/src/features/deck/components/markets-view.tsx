@@ -299,7 +299,7 @@ function MarketTable({
   );
 }
 
-function SafetyCell({ safety }: { safety: MarketRow['safety'] }) {
+export function SafetyCell({ safety }: { safety: MarketRow['safety'] }) {
   if (safety === 'blocked') {
     return (
       <span className="inline-flex items-center gap-1.5 text-warning">

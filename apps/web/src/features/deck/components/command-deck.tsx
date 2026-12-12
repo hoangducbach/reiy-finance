@@ -36,7 +36,9 @@ import { CommandStage, MICRO_LABEL } from './command-stage';
 import { DECK_STAGE_ID, DeckModeSwitch } from './deck-mode-switch';
 import { DeckDock, DeckRail, type RailItem } from './deck-rail';
 import { GlassPanel } from './glass-panel';
+import { HoldingsView } from './holdings-view';
 import { MarketsView } from './markets-view';
+import type { HoldingRow } from '../holdings';
 import { YouPanel } from './you-panel';
 
 // three/R3F and the map data stay out of the deck's first load: the globe arrives on demand.
@@ -45,9 +47,6 @@ const GlobeView = dynamic(() => import('@/features/globe/globe-view').then((m) =
   loading: () => <GlobeSkeleton />,
 });
 
-const DESKTOP_QUERY = '(min-width: 1024px)';
-/** How long "Holdings" in the rail outlines the You panel. */
-const YOU_HIGHLIGHT_MS = 1600;
 /** Same as `GLOBE_PANEL_ATTR` in the globe view, kept here so the globe stays out of this chunk. */
 const GLOBE_PANEL = { 'data-globe-panel': '' } as const;
 
@@ -160,12 +159,29 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
     },
   });
 
-  const [youHighlighted, setYouHighlighted] = useState(false);
-  useEffect(() => {
-    if (!youHighlighted) return;
-    const timer = window.setTimeout(() => setYouHighlighted(false), YOU_HIGHLIGHT_MS);
-    return () => window.clearTimeout(timer);
-  }, [youHighlighted]);
+  const showHoldings = useCallback(() => {
+    setYouOpen(false);
+    setView('holdings');
+  }, [setView]);
+  // Buy more starts at the amount step; Sell asks how many tokens, up to the held balance.
+  const tradeHolding = useCallback(
+    (row: HoldingRow, side: 'buy' | 'sell') => {
+      if (row.assetId === null) return;
+      const request: TradeRequest = {
+        kind: 'asset',
+        side,
+        balance: side === 'sell' ? row.balance : null,
+        assetId: row.assetId,
+        assetName: row.name,
+        assetImage: row.image,
+        token: { mint: row.mint, symbol: row.symbol, issuerId: row.issuerId },
+      };
+      if (!start(request)) open(row.assetId, row.mint);
+    },
+    [open, start],
+  );
+  const buyHolding = useCallback((row: HoldingRow) => tradeHolding(row, 'buy'), [tradeHolding]);
+  const sellHolding = useCallback((row: HoldingRow) => tradeHolding(row, 'sell'), [tradeHolding]);
   const openHolding = useCallback(
     (assetId: string, mint: string) => {
       setYouOpen(false);
@@ -181,15 +197,16 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
     holdings: wallet.summary ? wallet.summary.holdings.length : null,
     alerts: feed.loaded ? alerts : null,
   };
-  const activeRail: RailItem | null = youHighlighted
-    ? 'holdings'
-    : view === 'markets'
+  const activeRail: RailItem | null =
+    view === 'markets'
       ? 'watchlist'
-      : view === 'commands'
-        ? filter === 'alerts'
-          ? 'alerts'
-          : 'commands'
-        : null;
+      : view === 'holdings'
+        ? 'holdings'
+        : view === 'commands'
+          ? filter === 'alerts'
+            ? 'alerts'
+            : 'commands'
+          : null;
 
   const onRail = (item: RailItem) => {
     switch (item) {
@@ -208,15 +225,8 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
         setView('markets');
         return;
       case 'holdings':
-        if (window.matchMedia?.(DESKTOP_QUERY).matches) {
-          const heading = document.getElementById('you-heading');
-          heading?.scrollIntoView?.({ block: 'nearest' });
-          heading?.focus();
-          // The panel is already on screen: outline it so the click visibly lands somewhere.
-          setYouHighlighted(true);
-        } else {
-          setYouOpen(true);
-        }
+        setView('holdings');
+        stageRef.current?.scrollIntoView?.({ block: 'start' });
         return;
     }
   };
@@ -295,7 +305,7 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
                 bodyClassName="overflow-y-auto p-4"
               >
                 <aside aria-label="You">
-                  <YouPanel onOpenAsset={openHolding} highlighted={youHighlighted} />
+                  <YouPanel onOpenAsset={openHolding} onShowAll={showHoldings} />
                 </aside>
               </GlassPanel>
             </div>
@@ -349,6 +359,8 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
                 />
               ) : view === 'markets' ? (
                 <MarketsView market={market} onOpenAsset={openAsset} />
+              ) : view === 'holdings' ? (
+                <HoldingsView onOpenAsset={openAsset} onBuy={buyHolding} onSell={sellHolding} />
               ) : (
                 // Shares the deck's Command Feed connection instead of opening a second one.
                 <GlobeView
@@ -365,7 +377,7 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
               aria-label="You"
               className="sticky top-16 hidden h-[calc(100dvh-4rem)] overflow-y-auto py-10 lg:block"
             >
-              <YouPanel onOpenAsset={openHolding} highlighted={youHighlighted} />
+              <YouPanel onOpenAsset={openHolding} onShowAll={showHoldings} />
             </aside>
           )}
         </div>
@@ -403,7 +415,11 @@ export function CommandDeck({ createEventSource }: CommandDeckProps = {}) {
             <SheetDescription className="sr-only">
               Your wallet value, profit and holdings.
             </SheetDescription>
-            <YouPanel headingId="you-sheet-heading" onOpenAsset={openHolding} />
+            <YouPanel
+              headingId="you-sheet-heading"
+              onOpenAsset={openHolding}
+              onShowAll={showHoldings}
+            />
           </SheetContent>
         </Sheet>
 

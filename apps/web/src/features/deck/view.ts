@@ -1,10 +1,11 @@
 /** The deck's modes, in the order of the mode switch. `?view=` in the URL; commands is default. */
-export const DECK_VIEWS = ['commands', 'markets', 'globe'] as const;
+export const DECK_VIEWS = ['commands', 'markets', 'holdings', 'globe'] as const;
 export type DeckView = (typeof DECK_VIEWS)[number];
 
 export const DECK_VIEW_LABELS: Record<DeckView, string> = {
   commands: 'Commands',
   markets: 'Markets',
+  holdings: 'Holdings',
   globe: 'Globe',
 };
 

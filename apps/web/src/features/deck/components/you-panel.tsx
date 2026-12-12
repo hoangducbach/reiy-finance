@@ -23,13 +23,13 @@ export const YOU_HOLDINGS_SHOWN = 4;
 export function YouPanel({
   headingId = 'you-heading',
   onOpenAsset,
-  highlighted = false,
+  onShowAll,
 }: {
   headingId?: string;
   /** Opens a holding's asset sheet; rows are plain text without it. */
   onOpenAsset?: (assetId: string, mint: string) => void;
-  /** Briefly outlines the panel, e.g. after "Holdings" in the rail brought focus here. */
-  highlighted?: boolean;
+  /** Opens the Holdings view with every position and Buy / Sell. */
+  onShowAll?: () => void;
 }) {
   const session = useWalletSession();
   const signedIn = session.status === 'signed-in' && session.address !== null;
@@ -51,14 +51,7 @@ export function YouPanel({
   }, [watchlist.data]);
 
   return (
-    <section
-      aria-labelledby={headingId}
-      data-highlighted={highlighted || undefined}
-      className={cn(
-        '-m-3 flex flex-col gap-6 rounded-2xl p-3 ring-1 ring-transparent transition-shadow duration-300 motion-reduce:transition-none',
-        highlighted && 'ring-foreground/30',
-      )}
-    >
+    <section aria-labelledby={headingId} className="flex flex-col gap-6">
       <h2 id={headingId} tabIndex={-1} className={cn(MICRO_LABEL, 'outline-none')}>
         You
       </h2>
@@ -82,6 +75,7 @@ export function YouPanel({
           holdings={wallet.summary.holdings}
           assetsByMint={assetsByMint}
           onOpenAsset={onOpenAsset}
+          onShowAll={onShowAll}
         />
       )}
     </section>
@@ -126,6 +120,7 @@ function WalletSummaryView({
   holdings,
   assetsByMint,
   onOpenAsset,
+  onShowAll,
 }: {
   totalUsd: number | null;
   unrealized: number | null;
@@ -133,6 +128,7 @@ function WalletSummaryView({
   holdings: Holding[];
   assetsByMint: ReadonlyMap<string, HoldingAsset>;
   onOpenAsset?: (assetId: string, mint: string) => void;
+  onShowAll?: () => void;
 }) {
   return (
     <div className="flex flex-col gap-6">
@@ -157,7 +153,18 @@ function WalletSummaryView({
         </div>
       </dl>
       <div className="flex flex-col gap-2">
-        <p className={MICRO_LABEL}>Holdings</p>
+        <div className="flex items-center justify-between gap-3">
+          <p className={MICRO_LABEL}>Holdings</p>
+          {onShowAll ? (
+            <button
+              type="button"
+              onClick={onShowAll}
+              className="inline-flex min-h-11 cursor-pointer items-center rounded-sm text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Manage all
+            </button>
+          ) : null}
+        </div>
         {holdings.length === 0 ? (
           <p className="text-sm text-muted-foreground">No tokenized stocks yet.</p>
         ) : (

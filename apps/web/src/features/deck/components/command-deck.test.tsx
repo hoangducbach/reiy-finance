@@ -429,7 +429,9 @@ describe('CommandDeck', () => {
     expect(screen.getByRole('tabpanel', { name: 'Markets' })).toBeTruthy();
     expect(await screen.findByRole('heading', { name: 'Markets' })).toBeTruthy();
 
-    // Arrow keys move between tabs (automatic activation).
+    // Arrow keys move between tabs (automatic activation): Markets → Holdings → Globe.
+    await user.keyboard('{ArrowRight}');
+    expect(nav.replace).toHaveBeenLastCalledWith('/app?view=holdings', { scroll: false });
     await user.keyboard('{ArrowRight}');
     expect(nav.replace).toHaveBeenLastCalledWith('/app?view=globe', { scroll: false });
     expect(screen.getByRole('button', { name: 'Globe pin' })).toBeTruthy();
@@ -668,16 +670,27 @@ describe('CommandDeck', () => {
     );
   });
 
-  it('outlines the You panel and marks Holdings current when the rail picks it', async () => {
+  it('opens Holdings from the rail with every position and Buy / Sell', async () => {
     const user = userEvent.setup();
     await renderDeck({ ...UNAVAILABLE_WALLET_SESSION, status: 'signed-in', address: WALLET });
     const rail = screen.getAllByRole('navigation', { name: 'Deck sections' })[0]!;
-    const holdings = await within(rail).findByRole('button', { name: 'Holdings, 1' });
 
-    await user.click(holdings);
-    expect(holdings.getAttribute('aria-current')).toBe('true');
-    const panel = document.querySelector('section[aria-labelledby="you-heading"]');
-    expect(panel?.getAttribute('data-highlighted')).toBe('true');
+    await user.click(await within(rail).findByRole('button', { name: 'Holdings, 1' }));
+    expect(nav.replace.mock.calls.at(-1)?.[0] ?? nav.push.mock.calls.at(-1)?.[0]).toContain(
+      'view=holdings',
+    );
+  });
+
+  it('lists positions with value, PnL and trade actions in the Holdings view', async () => {
+    nav.reset('view=holdings');
+    await renderDeck({ ...UNAVAILABLE_WALLET_SESSION, status: 'signed-in', address: WALLET });
+
+    const table = await screen.findByRole('table', { name: 'Your tokenized stock positions' });
+    expect(within(table).getByRole('button', { name: 'NVIDIA' })).toBeTruthy();
+    expect(within(table).getByText('$2,257.75')).toBeTruthy();
+    expect(within(table).getByRole('button', { name: 'Buy NVDAX' })).toBeTruthy();
+    expect(within(table).getByRole('button', { name: 'Sell NVDAX' })).toBeTruthy();
+    expect(screen.getByText('Portfolio value')).toBeTruthy();
   });
 
   it('opens the asset sheet from a globe selection', async () => {

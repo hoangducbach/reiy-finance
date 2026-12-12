@@ -1,6 +1,6 @@
 'use client';
 
-import { Globe2, ListOrdered, Table2, type LucideIcon } from 'lucide-react';
+import { Briefcase, Globe2, ListOrdered, Table2, type LucideIcon } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useRef, type KeyboardEvent } from 'react';
 import { GlassControl } from '@/components/glass';
@@ -10,6 +10,7 @@ import { DECK_VIEW_LABELS, DECK_VIEWS, type DeckView } from '../view';
 const ICONS: Record<DeckView, LucideIcon> = {
   commands: ListOrdered,
   markets: Table2,
+  holdings: Briefcase,
   globe: Globe2,
 };
 
@@ -17,7 +18,7 @@ const ICONS: Record<DeckView, LucideIcon> = {
 export const DECK_STAGE_ID = 'deck-stage';
 
 /**
- * The deck's mode switch: one liquid-glass pill with three tabs (WAI-ARIA tabs, automatic
+ * The deck's mode switch: one liquid-glass pill with four tabs (WAI-ARIA tabs, automatic
  * activation, roving tab stop, ← → Home End). The selected tab is a cold-white pill that slides
  * between tabs (a shared layout animation; instant under reduced motion).
  */
