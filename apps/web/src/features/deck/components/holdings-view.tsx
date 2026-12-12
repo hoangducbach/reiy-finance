@@ -59,33 +59,12 @@ export function HoldingsView({ onOpenAsset, onBuy, onSell }: HoldingsViewProps) 
 
   return (
     <section aria-labelledby="holdings-heading" className="flex flex-col gap-8">
-      {/* Title and totals stay pinned under the site header while the positions scroll. */}
-      <div
-        data-testid="holdings-summary"
-        className={cn(
-          'sticky top-16 z-20 -mx-4 flex flex-col gap-6 rounded-b-2xl border-b border-foreground/8 px-4 pt-4 pb-5',
-          GLASS,
-        )}
+      <h2
+        id="holdings-heading"
+        className="text-3xl font-light tracking-[-0.03em] text-foreground md:text-[2.75rem]"
       >
-        <h2
-          id="holdings-heading"
-          className="text-3xl font-light tracking-[-0.03em] text-foreground md:text-[2.75rem]"
-        >
-          Holdings
-        </h2>
-        {signedIn && wallet.summary ? (
-          <dl className="grid grid-cols-2 gap-x-6 gap-y-5 md:grid-cols-5">
-            <Stat label="Portfolio value" value={formatUsd(wallet.summary.totalUsd)} large />
-            <Stat label="Cash (USDC)" value={formatUsd(wallet.summary.cashUsd)} />
-            <Stat
-              label="Unrealized"
-              value={<SignedUsd value={wallet.summary.unrealizedPnlUsd} />}
-            />
-            <Stat label="Realized" value={<SignedUsd value={wallet.summary.realizedPnlUsd} />} />
-            <Stat label="Positions" value={String(rows.length)} />
-          </dl>
-        ) : null}
-      </div>
+        Holdings
+      </h2>
 
       {!signedIn ? (
         <ConnectPrompt />
@@ -100,6 +79,16 @@ export function HoldingsView({ onOpenAsset, onBuy, onSell }: HoldingsViewProps) 
         </p>
       ) : (
         <>
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-5 md:grid-cols-5">
+            <Stat label="Portfolio value" value={formatUsd(wallet.summary.totalUsd)} large />
+            <Stat label="Cash (USDC)" value={formatUsd(wallet.summary.cashUsd)} />
+            <Stat
+              label="Unrealized"
+              value={<SignedUsd value={wallet.summary.unrealizedPnlUsd} />}
+            />
+            <Stat label="Realized" value={<SignedUsd value={wallet.summary.realizedPnlUsd} />} />
+            <Stat label="Positions" value={String(rows.length)} />
+          </dl>
           <HoldingsTable rows={rows} onOpenAsset={onOpenAsset} onBuy={onBuy} onSell={onSell} />
         </>
       )}
@@ -146,7 +135,7 @@ function HoldingsTable({
   }
   return (
     // Its own scroll box in both directions, so the sticky header and columns pin to it.
-    <div className="relative max-h-[calc(100dvh-22rem)] min-h-48 overflow-auto rounded-xl border border-foreground/8">
+    <div className="relative max-h-[calc(100dvh-13rem)] overflow-auto rounded-xl border border-foreground/8">
       <table className="w-full border-separate border-spacing-0 text-sm sm:min-w-[44rem]">
         <caption className="sr-only">Your tokenized stock positions</caption>
         <thead>
