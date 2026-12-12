@@ -24,6 +24,20 @@ export interface HoldingsViewProps {
 const TH =
   'h-11 px-3 text-left align-middle font-mono whitespace-nowrap text-[11px] font-normal tracking-[0.16em] text-muted-foreground uppercase';
 const TD = 'px-3 py-3 align-middle tabular-nums';
+/**
+ * Pinned cells: the header row sticks to the top of the table's scroll box, and the Asset and
+ * actions columns stick to its left and right edges, so a wide table never hides what a row is
+ * or how to trade it. Liquid-glass fill (blur over a translucent surface) so content passing
+ * under reads as depth, not clutter; solid under reduced transparency.
+ */
+const GLASS =
+  'bg-background/70 backdrop-blur-xl backdrop-saturate-150 [@media(prefers-reduced-transparency:reduce)]:bg-background';
+const PIN_TOP = cn('sticky top-0 z-20', GLASS);
+const PIN_LEFT = cn('sticky left-0 z-10', GLASS);
+const PIN_RIGHT = cn(
+  'sticky right-0 z-10 shadow-[-12px_0_16px_-12px_color-mix(in_oklab,var(--background)_90%,transparent)]',
+  GLASS,
+);
 const ROW_ACTION =
   'h-9 min-w-11 cursor-pointer px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
 
@@ -120,41 +134,79 @@ function HoldingsTable({
     );
   }
   return (
-    <div className="relative overflow-x-auto">
-      <table className="w-full border-collapse text-sm sm:min-w-[40rem]">
+    // Its own scroll box in both directions, so the sticky header and columns pin to it.
+    <div className="relative max-h-[calc(100dvh-13rem)] overflow-auto rounded-xl border border-foreground/8">
+      <table className="w-full border-separate border-spacing-0 text-sm sm:min-w-[44rem]">
         <caption className="sr-only">Your tokenized stock positions</caption>
-        <thead className="sticky top-0 z-10 bg-background/80 backdrop-blur-md">
-          <tr className="border-b border-foreground/10">
-            <th scope="col" className={TH}>
+        <thead>
+          <tr>
+            <th
+              scope="col"
+              className={cn(TH, PIN_TOP, 'left-0 z-30 border-b border-foreground/10')}
+            >
               Asset
             </th>
-            <th scope="col" className={cn(TH, 'hidden text-right md:table-cell')}>
+            <th
+              scope="col"
+              className={cn(
+                TH,
+                PIN_TOP,
+                'border-b border-foreground/10 hidden text-right md:table-cell',
+              )}
+            >
               Balance
             </th>
-            <th scope="col" className={cn(TH, 'hidden text-right lg:table-cell')}>
+            <th
+              scope="col"
+              className={cn(
+                TH,
+                PIN_TOP,
+                'border-b border-foreground/10 hidden text-right lg:table-cell',
+              )}
+            >
               Price
             </th>
-            <th scope="col" className={cn(TH, 'text-right')}>
+            <th scope="col" className={cn(TH, PIN_TOP, 'border-b border-foreground/10 text-right')}>
               Value
             </th>
-            <th scope="col" className={cn(TH, 'hidden text-right sm:table-cell')}>
+            <th
+              scope="col"
+              className={cn(
+                TH,
+                PIN_TOP,
+                'border-b border-foreground/10 hidden text-right sm:table-cell',
+              )}
+            >
               Unrealized
             </th>
-            <th scope="col" className={cn(TH, 'hidden text-right xl:table-cell')}>
+            <th
+              scope="col"
+              className={cn(
+                TH,
+                PIN_TOP,
+                'border-b border-foreground/10 hidden text-right xl:table-cell',
+              )}
+            >
               vs close
             </th>
-            <th scope="col" className={cn(TH, 'hidden xl:table-cell')}>
+            <th
+              scope="col"
+              className={cn(TH, PIN_TOP, 'border-b border-foreground/10 hidden xl:table-cell')}
+            >
               Safety
             </th>
-            <th scope="col" className={cn(TH, 'text-right')}>
+            <th
+              scope="col"
+              className={cn(TH, PIN_TOP, 'right-0 z-30 border-b border-foreground/10 text-right')}
+            >
               <span className="sr-only">Actions</span>
             </th>
           </tr>
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.mint} className="border-b border-foreground/6">
-              <td className={TD}>
+            <tr key={row.mint} className="[&>td]:border-b [&>td]:border-foreground/6">
+              <td className={cn(TD, PIN_LEFT)}>
                 <div className="flex items-center gap-3">
                   <AssetTokenLogo
                     assetImage={row.image}
@@ -204,7 +256,7 @@ function HoldingsTable({
               <td className={cn(TD, 'hidden xl:table-cell')}>
                 <SafetyCell safety={row.safety} />
               </td>
-              <td className={cn(TD, 'text-right')}>
+              <td className={cn(TD, PIN_RIGHT, 'text-right')}>
                 {row.tradable ? (
                   <div className="flex justify-end gap-1.5">
                     <Button
